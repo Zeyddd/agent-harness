@@ -46,7 +46,7 @@ To do it by hand instead, see [Manual install](#manual-install).
 
 ## How I work with it
 
-28 skills load on their own; the rest wait until you name them. These are the ones I type, as a loop (`/name` in Claude Code, `$name` in Codex):
+28 skills load on their own; the rest run when you or a workflow skill like `/poteto-mode` names them. These are the ones I type, as a loop (`/name` in Claude Code, `$name` in Codex):
 
 1. **Understand.** `/in-your-own-words <task>`: the agent reads what it needs and restates my goal and the problem before it changes anything. I correct it once. When I have a draft spec or design, `/grill-with-docs` stress-tests it with the questions that change the outcome.
 2. **Raise the bar.** `/be-delusional <task>` for a step change ("10x faster, half the code"), or `/sharpen` to go deeper without adding scope. Both rewrite the task and stop so I can read it.
