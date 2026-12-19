@@ -1,0 +1,19 @@
+{
+  "id": 74,
+  "repo": "oxbshw/watch-skill",
+  "revision": "f1317c8fe64744a606c31867b05fbbe3144268c6",
+  "paths": [
+    "skills/watch/SKILL.md",
+    "pyproject.toml"
+  ],
+  "notes": "On-demand portable upstream 1.4.3 wheel; install into an isolated Python environment. Media extras are selected by task.",
+  "distribution": {
+    "url": "https://files.pythonhosted.org/packages/5a/af/f00fa28f726ba5ce261a48b0d2e1cbae1e7b8c978fe05c3e6df0acea14cf/watch_skill-1.4.3-py3-none-any.whl",
+    "filename": "watch_skill-1.4.3-py3-none-any.whl",
+    "digests": {
+      "blake2b_256": "5aaff00fa28f726ba5ce261a48b0d2e1cbae1e7b8c978fe05c3e6df0acea14cf",
+      "md5": "93991ea42e389c442fdf613ede7de875",
+      "sha256": "12db0266b615415de2a34f4bce2beb3bada777ac79b0886315afa36a8073110f"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "change-walkthrough",
+  "source": {
+    "kind": "local_template"
+  },
+  "adaptations": [
+    "Rendered supplied local guide",
+    "upstream/repairs/change-walkthrough.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [],
+  "recovered_assets": []
+}

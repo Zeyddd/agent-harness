@@ -1,0 +1,10 @@
+{
+  "id": 54,
+  "repo": "mattpocock/skills",
+  "revision": "5863806dd4e15c63174bee4e7515a4256792ecfa",
+  "paths": [
+    "skills/engineering/improve-codebase-architecture",
+    "skills/engineering/codebase-design"
+  ],
+  "notes": "Standalone architecture vocabulary and procedure, preserving delegation limits and existing report conventions."
+}

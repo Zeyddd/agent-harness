@@ -1,0 +1,17 @@
+{
+  "id": "serving-llms-vllm",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "dc5626d2399e178b99af1d59de3ce82960ee8d1091b271eda82339f8ac321a8a"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

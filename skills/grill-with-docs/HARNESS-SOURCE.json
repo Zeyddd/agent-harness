@@ -1,0 +1,17 @@
+{
+  "id": "grill-with-docs",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "cb986a19f67a9ff1b372998bc3e960c17ebdd0b4c311c496ac87007dbbb294fe"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

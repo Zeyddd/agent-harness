@@ -1,0 +1,15 @@
+{
+  "id": "secrets-management",
+  "source": {
+    "kind": "local_template"
+  },
+  "adaptations": [
+    "Rendered supplied local guide",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE-gitleaks"
+  ],
+  "recovered_assets": []
+}

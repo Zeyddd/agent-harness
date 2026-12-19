@@ -1,0 +1,17 @@
+{
+  "id": "unsloth",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "e921fe9dc1593ef944a03f7b76d17a8909ead20b1b5bdc23d82a496c52cec3a3"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

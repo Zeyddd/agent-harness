@@ -1,0 +1,13 @@
+{
+  "id": 6,
+  "repo": "alirezarezvani/claude-skills",
+  "revision": "08cd8a9fc86cc370e2c0d448e8171fbcfdbc5a30",
+  "paths": [
+    "engineering/skills/slo-architect",
+    "LICENSE"
+  ],
+  "adaptation": "Retained the three Python tools, assets, examples and references; portable loader instructions.",
+  "prerequisites": [
+    "Python 3 for calculators"
+  ]
+}

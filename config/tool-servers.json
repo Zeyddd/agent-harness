@@ -1,0 +1,12 @@
+{
+  "servers": {
+    "context7": {
+      "apps": ["claude", "codex", "antigravity"],
+      "url": "https://mcp.context7.com/mcp"
+    },
+    "openaiDeveloperDocs": {
+      "apps": ["codex"],
+      "url": "https://developers.openai.com/mcp"
+    }
+  }
+}

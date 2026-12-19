@@ -1,0 +1,13 @@
+{
+  "id": 61,
+  "repo": "mvanhorn/last30days-skill",
+  "revision": "70c5b3dbcb42d58f8f901f181ba82651c3ba2350",
+  "paths": [
+    "skills/last30days/references/synthesis.md",
+    "skills/last30days/scripts/lib/hackernews.py",
+    "skills/last30days/scripts/lib/",
+    "skills/last30days/SKILL.md",
+    "skills/last30days/references/comparison.md"
+  ],
+  "notes": "Public-source adaptation of upstream research/synthesis. Includes the upstream HN adapter and a public GitHub Issues query. Other public platforms use the host's web tool. The optional upstream login, cookie extraction, paid sources and publishing engine are excluded."
+}

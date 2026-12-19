@@ -1,0 +1,17 @@
+{
+  "id": "database-migrations",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "d0bf8cbb900637467ebe21e2257c2bc045ffe8e286b530e0081378791570b463"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

@@ -1,0 +1,19 @@
+{
+  "id": "unslop",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/unslop/SKILL.md",
+    "entrypoint_blob_sha": "583fe48499c8f8f71bd2deef4228d1f0129c03c7",
+    "package_tree_sha": "3319d5baa095167501a128703a008446dd099d0c"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

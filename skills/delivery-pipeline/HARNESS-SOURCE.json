@@ -1,0 +1,16 @@
+{
+  "id": "delivery-pipeline",
+  "source": {
+    "kind": "local_template"
+  },
+  "adaptations": [
+    "Rendered supplied local guide",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE-ECC",
+    "LICENSE-addyosmani-agent-skills"
+  ],
+  "recovered_assets": []
+}

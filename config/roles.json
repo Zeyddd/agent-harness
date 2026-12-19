@@ -1,0 +1,121 @@
+{
+  "schema_version": 2,
+  "purpose": "The only place model names and efforts are written. Read by the routing-rubric skill and the hooks; not a native T3 configuration schema",
+  "roles": {
+    "partner": {
+      "provider": "claude",
+      "model_label": "Claude Opus 5.5",
+      "effort": "medium",
+      "difficult_effort": "high"
+    },
+    "quick_code": {
+      "scope": "Small code or test changes that tests, types or a build can check; outside T3 the host's own helper, as helper_models says",
+      "primary": {
+        "provider": "antigravity",
+        "model_label": "Gemini 4 Neon",
+        "effort": "medium"
+      },
+      "backup": {
+        "provider": "antigravity",
+        "model_label": "Gemini 4 Carbon"
+      }
+    },
+    "quick_non_code": {
+      "scope": "Search, summaries, log reading and other bounded non-code work",
+      "primary": {
+        "provider": "claude",
+        "model_label": "Claude Haiku 5.5"
+      },
+      "backup": {
+        "provider": "antigravity",
+        "model_label": "Gemini 4 Carbon"
+      }
+    },
+    "implementation": {
+      "scope": "Primary implementation, debugging and investigation owner; may challenge the proposed design with evidence; outside T3 the host's own helper, as helper_models says",
+      "primary": {
+        "provider": "antigravity",
+        "model_label": "Gemini 4 Neon",
+        "effort": "medium",
+        "hard_effort": "high",
+        "last_resort_effort": "xhigh, only after high failed twice"
+      },
+      "backup": {
+        "provider": "antigravity",
+        "model_label": "Gemini 4 Carbon"
+      }
+    },
+    "verification": {
+      "scope": "pstack swarm workers: verify a change against its bar; never the model that wrote it",
+      "primary": {
+        "provider": "claude",
+        "model_label": "Claude Opus 5.5",
+        "effort": "high"
+      },
+      "backup": {
+        "provider": "antigravity",
+        "model_label": "Gemini 4 Carbon"
+      }
+    },
+    "long_running": {
+      "scope": "Sustained multi-step work that must keep its decisions over a long session",
+      "primary": {
+        "provider": "claude",
+        "model_label": "Claude Opus 5.5"
+      },
+      "backup": {
+        "provider": "antigravity",
+        "model_label": "Gemini 4 Carbon"
+      },
+      "on_request_only": {
+        "provider": "claude",
+        "model_label": "Claude Fable 5.2"
+      }
+    },
+    "review": {
+      "scope": "Independent review and design panels (pstack arena, interrogate, cross-judge): one runner each from the panel",
+      "default": {
+        "provider": "codex",
+        "model_label": "GPT-6.3 Astra",
+        "effort": "high"
+      },
+      "candidates": [
+        {
+          "provider": "codex",
+          "model_label": "GPT-6.3 Astra"
+        },
+        {
+          "provider": "antigravity",
+          "model_label": "Gemini 4 Carbon"
+        },
+        {
+          "provider": "claude",
+          "model_label": "Claude Fable 5.2",
+          "use": "only when the user names it"
+        }
+      ],
+      "constraint": "Never the model family that wrote the change unless the user names the model (brief line User-chose-model: <model>)",
+      "panel": [
+        {
+          "provider": "codex",
+          "model_label": "GPT-6.3 Astra",
+          "effort": "high"
+        },
+        {
+          "provider": "claude",
+          "model_label": "Claude Opus 5.5",
+          "effort": "high"
+        }
+      ]
+    }
+  },
+  "fable_usage": "Keep Fable use light: focused substantial questions; avoid repeated or expansive investigations",
+  "backup_policy": "Use the backup when the primary is unavailable, short on headroom or blocked and tell the user; if the backup is blocked, ask the user; a backup is not an escalation",
+  "helper_models": "Main model picks per call: Claude Haiku 5.5 for mechanical lookups, Claude Sonnet for reading or summarising, Claude Opus 5.5 for judgement and verification; implementation goes to the implementation role: inside T3 to Gemini through delegate_task; outside T3 to the host's own helper on that tool's models (Claude Code: a Sonnet subagent; Codex: a smaller Codex model; Antigravity: its own subagent on a Gemini model); a user-named model wins",
+  "mandatory_role_pipeline": false,
+  "model_ids": "Resolve and retain actual authenticated capability IDs per host; do not guess API IDs from labels",
+  "fallback": "Report unavailable access and offer an alternative; no silent provider, account or billing change",
+  "effort_policy": "Names express user preference; native effort enums and computation are provider-specific",
+  "concurrency": "Useful independent ownership and measured capacity; no global worker-count ceiling",
+  "cross_provider_roles": "Use T3 native delegation only when its actual tools are available; native sessions retain provider capabilities"
+}

@@ -1,0 +1,27 @@
+{
+  "id": "egm-review",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "a674ba87015ce2fb512cc7055555f20206fee29a8a5fc1cede19daacff1a3c22"
+  },
+  "adaptations": [
+    "upstream/repairs/egm-review.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [
+    {
+      "path": "plugin.zip",
+      "url": "https://codeload.github.com/google/elephant-goldfish-model/zip/84145300b9e0e3fadd21617da345c19445c74219",
+      "sha256": "754d15a6582847248848e3d210b0176037fd2263bcad72d6a2c5af73d34646d0",
+      "historical_digest_verified": false
+    }
+  ],
+  "captured_omissions": [
+    "plugin.zip"
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "devex-review",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "35a3f44f96083892316bd8b206ae065be5911e3cab7e017d2e704d5689db5d5c"
+  },
+  "adaptations": [
+    "upstream/repairs/devex-review.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE",
+    "NOTICE.md",
+    "references/agent-compatibility/LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

@@ -1,0 +1,19 @@
+{
+  "id": "bro",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/bro/SKILL.md",
+    "entrypoint_blob_sha": "b1701b778639c08bfc306291d70170c525c66a68",
+    "package_tree_sha": "53c3b2c5dc11fe0ee4156468da27505df9239dc6"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

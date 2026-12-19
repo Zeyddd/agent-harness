@@ -1,0 +1,20 @@
+{
+  "id": "swarm",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/swarm/SKILL.md",
+    "entrypoint_blob_sha": "0848ef87411d1d1f528e3e7ba8af4c86e1861479",
+    "package_tree_sha": "b3f1117e2e1f6bdcbb74572b9497f0d608be1d8d"
+  },
+  "adaptations": [
+    "upstream/repairs/swarm.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

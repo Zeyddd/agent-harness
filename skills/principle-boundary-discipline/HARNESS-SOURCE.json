@@ -1,0 +1,19 @@
+{
+  "id": "principle-boundary-discipline",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/principle-boundary-discipline/SKILL.md",
+    "entrypoint_blob_sha": "95b2209ce7d15ddbca7c2bf6ef3626ffdc8d595e",
+    "package_tree_sha": "d7c9f885052de6177eb888c51c22285f4d225278"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

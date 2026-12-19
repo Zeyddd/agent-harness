@@ -1,0 +1,19 @@
+{
+  "id": "blast-radius",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/blast-radius/SKILL.md",
+    "entrypoint_blob_sha": "1f5c95140597b8aa42fadf165e1aa0bca01639ff",
+    "package_tree_sha": "88d9b57545971959dd93878d6c6ac7f3a84737b8"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

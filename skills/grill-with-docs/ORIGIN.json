@@ -1,0 +1,11 @@
+{
+  "id": 54,
+  "repo": "mattpocock/skills",
+  "revision": "5863806dd4e15c63174bee4e7515a4256792ecfa",
+  "paths": [
+    "skills/engineering/grill-with-docs",
+    "skills/productivity/grilling",
+    "skills/engineering/domain-modeling"
+  ],
+  "notes": "The skill loads the two upstream methods by relative path. Questions and file writes follow the current scope."
+}

@@ -1,0 +1,9 @@
+{
+  "id": 34,
+  "repo": "google/elephant-goldfish-model",
+  "revision": "84145300b9e0e3fadd21617da345c19445c74219",
+  "paths": [
+    "."
+  ],
+  "notes": "Complete pinned upstream archive. Native files remain separate from auto-discovery. Fresh-context delegation required."
+}

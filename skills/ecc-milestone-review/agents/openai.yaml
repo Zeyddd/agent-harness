@@ -1,0 +1,6 @@
+interface:
+  display_name: "ECC Milestone Review"
+  short_description: "Review concrete failures against acceptance"
+  default_prompt: "Use $ecc-milestone-review to review this milestone against the requirements and existing verification evidence."
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,19 @@
+{
+  "id": "principle-experience-first",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/principle-experience-first/SKILL.md",
+    "entrypoint_blob_sha": "5ea51741302cf3af4cc0b90ec70815bd3208dbf2",
+    "package_tree_sha": "2dbcf0d0d4473ca3a93d17e2167b587cfec7f6da"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

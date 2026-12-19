@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[allowlist]
+paths = [
+  '''skills/unsloth/references/llms-full\.md''',
+  '''skills/unsloth/references/llms-txt\.md''',
+]

@@ -1,0 +1,18 @@
+{
+  "id": "trace-to-training-data",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "5989b15e7dd459cfeee78a9f1ad9841aa0102bacbe3ae5313efb870c46be513d"
+  },
+  "adaptations": [
+    "upstream/repairs/trace-to-training-data.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

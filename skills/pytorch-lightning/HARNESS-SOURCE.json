@@ -1,0 +1,17 @@
+{
+  "id": "pytorch-lightning",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "52c364561fbfadf5250a89a8819471a4bd339403cddf74cad6dfdaa88f3396c5"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE.md"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

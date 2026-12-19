@@ -1,0 +1,17 @@
+{
+  "id": "observability-and-instrumentation",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "d80cf4558aea7144c48cc70f958c454bc5f5fdfdff4c04cf6f4cc51adac28a02"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

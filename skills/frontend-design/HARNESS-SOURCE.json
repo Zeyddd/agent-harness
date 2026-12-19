@@ -1,0 +1,22 @@
+{
+  "id": "frontend-design",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/anthropics/skills",
+    "revision": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+    "entrypoint": "skills/frontend-design/SKILL.md",
+    "entrypoint_blob_sha": "a5333457c414d20d625f307df945842c0952ecc3",
+    "package_tree_sha": "d79e2a5bb4df4a386c2adcdd9ab8709bba28c3f6"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "license_and_notice_paths": [
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSE.txt"
+  ],
+  "recovered_assets": []
+}

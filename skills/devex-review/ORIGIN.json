@@ -1,0 +1,11 @@
+{
+  "id": 31,
+  "repo": "garrytan/gstack",
+  "revision": "bc858ffc659bcc61558f60d0e023a009817dd48f",
+  "paths": [
+    "devex-review/SKILL.md",
+    "LICENSE",
+    "NOTICE.md"
+  ],
+  "notes": "Standalone adaptation of the listed upstream source paths. Uses the target project and its own runner. Root license retained."
+}

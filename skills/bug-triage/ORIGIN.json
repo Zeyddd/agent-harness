@@ -1,0 +1,9 @@
+{
+  "id": 73,
+  "repo": "OrchestratorInc/agent-orchestrator",
+  "revision": "a935ddfdd708dc89d77e31e12759aa556e3734a2",
+  "paths": [
+    ".agents/skills/bug-triage/SKILL.md"
+  ],
+  "notes": "Adapted to use the current project, its actual issue tracker and the agent's normal permissions."
+}

@@ -1,0 +1,19 @@
+{
+  "id": "ketchup",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/ketchup/SKILL.md",
+    "entrypoint_blob_sha": "9eef27f92f8029137a7bfa7378305b075df9dc4f",
+    "package_tree_sha": "01c36585506764e9b40b2bfb165a9943b403b158"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

@@ -1,0 +1,23 @@
+{
+  "id": "floorplan",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/haydenschmitty/floorplan",
+    "revision": "94f81b463b7617e06d873ac71323ce71644c8399",
+    "entrypoint": "skills/floorplan/SKILL.md",
+    "entrypoint_blob_sha": "f2d0909d88d7a513b5b422d52628b6cf1b7e2e49",
+    "package_tree_sha": "28637af0ac9175cd5e26224846e2464b62f86835"
+  },
+  "adaptations": [
+    "upstream/repairs/floorplan.patch",
+    "Removed allowed-tools pre-approval",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [
+    "LICENSE"
+  ],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

@@ -1,0 +1,23 @@
+{
+  "id": "uv",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/astral-sh/agent-plugins",
+    "revision": "855418fb9ebfada49a8345a5c3ada9db2cdc2419",
+    "entrypoint": "plugins/astral/skills/uv/SKILL.md",
+    "entrypoint_blob_sha": "01a7edf98b7f853f19edbe380a1cf742d59f562e",
+    "package_tree_sha": "46f8fea3384b4d49360a1ad91bf2325ee3736ede"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "license_and_notice_paths": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "recovered_assets": []
+}

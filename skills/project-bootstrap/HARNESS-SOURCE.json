@@ -1,0 +1,17 @@
+{
+  "id": "project-bootstrap",
+  "source": {
+    "kind": "local_template"
+  },
+  "adaptations": [
+    "Rendered supplied local guide",
+    "upstream/repairs/project-bootstrap.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE-addyosmani-agent-skills",
+    "LICENSE-cursor-plugins"
+  ],
+  "recovered_assets": []
+}

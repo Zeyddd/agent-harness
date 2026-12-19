@@ -1,0 +1,19 @@
+{
+  "id": "principle-prove-it-works",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/principle-prove-it-works/SKILL.md",
+    "entrypoint_blob_sha": "1c293b3c3ad0f7cb021858b17e7588d30a0a1acb",
+    "package_tree_sha": "71f6ab944f3fc9d5bb9b1b261edfa80ded54b96c"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

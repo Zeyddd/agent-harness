@@ -1,0 +1,19 @@
+{
+  "id": "principle-outcome-oriented-execution",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/principle-outcome-oriented-execution/SKILL.md",
+    "entrypoint_blob_sha": "c49be0bc74783f0dee013101365ae09b2abb48a2",
+    "package_tree_sha": "8d87411f36c74111e5e54a804dda727e2c034914"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

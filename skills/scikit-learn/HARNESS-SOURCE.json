@@ -1,0 +1,17 @@
+{
+  "id": "scikit-learn",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "d39c9e475fe7a08c913a70aed8c49279ce8ff82cb78302c1cfd2cfdafc65c853"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE.md"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

@@ -1,0 +1,9 @@
+{
+  "id": 85,
+  "repo": "TerminalSkills/skills",
+  "revision": "42289059901710441bfa8081c08c3a9f36b93f9c",
+  "paths": [
+    "skills/mlflow"
+  ],
+  "notes": "Selected upstream module and its supporting references."
+}

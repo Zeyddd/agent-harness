@@ -1,0 +1,19 @@
+{
+  "id": "web-design-guidelines",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/vercel-labs/agent-skills",
+    "revision": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+    "entrypoint": "skills/web-design-guidelines/SKILL.md",
+    "entrypoint_blob_sha": "6e67f6e080d104973fe89a7903464c74d980edca",
+    "package_tree_sha": "8ff770c9b25b9fdb5a97503fc98d86b723813031"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

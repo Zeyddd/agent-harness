@@ -1,0 +1,22 @@
+{
+  "id": "be-delusional",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/DannyMac180/skills",
+    "revision": "6ac2463d48e83bc68310cb305c3c3e7f59d80b0e",
+    "entrypoint": "be-delusional/SKILL.md",
+    "entrypoint_blob_sha": "bddf2267fca409e600b3713dd653321a5691c4c3",
+    "package_tree_sha": "e6896ee405f4bc422a60402e16c13ae54e74b78a"
+  },
+  "adaptations": [
+    "upstream/repairs/be-delusional.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [
+    "LICENSE"
+  ],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

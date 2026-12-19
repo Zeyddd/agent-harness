@@ -1,0 +1,20 @@
+{
+  "id": "create-verification-skill",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/create-verification-skill/SKILL.md",
+    "entrypoint_blob_sha": "553e53efb3fdbe813e9b39c8c5fe29a3a681b69a",
+    "package_tree_sha": "1ccf2d6f2f4c1bec790ed3105a55d8a5fce5b173"
+  },
+  "adaptations": [
+    "upstream/repairs/create-verification-skill.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

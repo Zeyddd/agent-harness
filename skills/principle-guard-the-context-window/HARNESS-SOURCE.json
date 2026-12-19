@@ -1,0 +1,19 @@
+{
+  "id": "principle-guard-the-context-window",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/principle-guard-the-context-window/SKILL.md",
+    "entrypoint_blob_sha": "0a1d3cfcf4539fe048887174000fecbf2fa40e81",
+    "package_tree_sha": "bf09c18e975ded9dc137631c6529db941dda24a2"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

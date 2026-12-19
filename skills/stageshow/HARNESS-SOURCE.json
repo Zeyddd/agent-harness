@@ -1,0 +1,26 @@
+{
+  "id": "stageshow",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/benjitaylor/skills",
+    "revision": "299140fafd08df55a9c234e610c3f64af3f45531",
+    "entrypoint": "stageshow/SKILL.md",
+    "entrypoint_blob_sha": "5b94faf312984346e98ffbc092c9837f55b3dea1",
+    "package_tree_sha": "92857a8f6dbc0c3f5157c11a7afc4e55d488b8d6"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [
+    "README.md"
+  ],
+  "license_and_notice_paths": [
+    "LICENSE",
+    "NOTICE.md",
+    "kit/brands/LICENSE-CRYPTO-FLAT.txt",
+    "kit/brands/LICENSE-PAYMENT-ICONS.txt",
+    "kit/brands/LICENSE-SIMPLE-ICONS.txt",
+    "kit/brands/LICENSE-SVGL.txt"
+  ],
+  "recovered_assets": []
+}

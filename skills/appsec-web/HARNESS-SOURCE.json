@@ -1,0 +1,16 @@
+{
+  "id": "appsec-web",
+  "source": {
+    "kind": "local_template"
+  },
+  "adaptations": [
+    "Rendered supplied local guide",
+    "upstream/repairs/appsec-web.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE-openai-security-best-practices"
+  ],
+  "recovered_assets": []
+}

@@ -1,0 +1,19 @@
+{
+  "id": "correct",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/correct/SKILL.md",
+    "entrypoint_blob_sha": "c45e06f48a0982ae19f92c6e83a8cd05988097a3",
+    "package_tree_sha": "5ebee6f7fe9cd7f97b1c698dbbf4f19ed8c4c5f4"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

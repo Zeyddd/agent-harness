@@ -1,0 +1,20 @@
+{
+  "id": "teach",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/teach/SKILL.md",
+    "entrypoint_blob_sha": "a7846077d5116f0149b4e6516b473f8b37e95c5e",
+    "package_tree_sha": "56dd7444966f3e68a636e730941800956f5ceacb"
+  },
+  "adaptations": [
+    "upstream/repairs/teach.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

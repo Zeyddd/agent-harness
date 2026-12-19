@@ -1,0 +1,23 @@
+{
+  "id": "postgres",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/supabase/agent-skills",
+    "revision": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+    "entrypoint": "skills/supabase-postgres-best-practices/SKILL.md",
+    "entrypoint_blob_sha": "6400792389dfcc82c81953054e546bd72ebcd259",
+    "package_tree_sha": "27bde25111c4cd5e6f803fc9db5fbffe27bb26cf"
+  },
+  "adaptations": [
+    "upstream/repairs/postgres.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [
+    "LICENSE"
+  ],
+  "license_and_notice_paths": [
+    "LICENSE",
+    "ECC-LICENSE"
+  ],
+  "recovered_assets": []
+}

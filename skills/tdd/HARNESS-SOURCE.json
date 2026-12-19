@@ -1,0 +1,19 @@
+{
+  "id": "tdd",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/tdd/SKILL.md",
+    "entrypoint_blob_sha": "ca6f24c963001d9d518db2936dfe3d12f29b4e94",
+    "package_tree_sha": "1064da72ceca07bf7f36bddebada585bb59da7bc"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}
