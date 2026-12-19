@@ -44,6 +44,19 @@ You need Python 3.12 or newer, Git, and at least one of the tools above, install
 
 To do it by hand instead, see [Manual install](#manual-install).
 
+## How I work with it
+
+Most skills load on their own. These are the ones I type, as a loop (`/name` in Claude Code, `$name` in Codex):
+
+1. **Understand.** `/in-your-own-words <task>`: the agent restates my goal and the problem before it touches anything. I correct it once. When the requirements are fuzzy, `/grill-with-docs` asks the questions that change the outcome.
+2. **Raise the bar.** `/be-delusional <task>` for a step change ("10x faster, half the code"), or `/sharpen` to go deeper without adding scope. Both rewrite the task and stop so I can read it.
+3. **Do.** `/poteto-mode go`: it plans, hands bulk work to helpers, checks the result and reports once. I add limits in plain words ("use cheaper helpers", "await my approval"). For several competing attempts I use `/arena`, for parallel work `/swarm`, and for a large multi-part change `/figure-it-out`.
+4. **Check.** `/interrogate`: several models attack the work, and I get one verdict instead of naming reviewers myself.
+5. **Report.** `/ketchup`: what changed since my last message, in plain words. `/unslop` on anything written for other people.
+6. **Learn.** `/correct` when an agent repeats a mistake: it makes the mistake impossible with a check, not more instructions. `/session-friction-review` every week or two finds where time went.
+
+After a break, `/recall` rebuilds where things stand. Not sure which skill fits? Ask `/poteto-help <question>`.
+
 ## What each tool gets
 
 | Tool | What the harness installs | Limits |
