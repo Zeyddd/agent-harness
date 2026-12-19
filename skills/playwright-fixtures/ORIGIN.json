@@ -1,0 +1,19 @@
+{
+  "id": 21,
+  "repo": "currents-dev/playwright-best-practices-skill",
+  "revision": "0b75b5835a87de1fdd202ba965f3bc5a27738fdf",
+  "paths": [
+    "playwright-best-practices/core/fixtures-hooks.md",
+    "playwright-best-practices/core/test-data.md",
+    "playwright-best-practices/core/global-setup.md",
+    "playwright-best-practices/core/projects-dependencies.md",
+    "playwright-best-practices/debugging/flaky-tests.md",
+    "playwright-best-practices/architecture/pom-vs-fixtures.md",
+    "playwright-best-practices/architecture/when-to-mock.md",
+    "LICENSE.md"
+  ],
+  "adaptation": "Selected upstream reference pages with narrow documented entry points.",
+  "prerequisites": [
+    "Playwright in the target project for test execution"
+  ]
+}

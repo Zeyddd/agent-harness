@@ -1,0 +1,2 @@
+# Only needed to edit existing JSON or JSONC in place.
+json-five==1.1.2

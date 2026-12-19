@@ -1,0 +1,17 @@
+{
+  "id": "ci-test-reliability",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "4ab252ad96d0080071c9ed1c3a6b37cfbecacaf616d4402c0c177801ad7b1f94"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

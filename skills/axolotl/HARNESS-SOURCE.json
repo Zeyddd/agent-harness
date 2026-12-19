@@ -1,0 +1,17 @@
+{
+  "id": "axolotl",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "4f9a78a92739f45f4cfcedb8e808de7f791b19122b978547f0c477c4f6539f9d"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

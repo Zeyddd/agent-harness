@@ -1,0 +1,17 @@
+{
+  "id": "playwright-fixtures",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "cf5d653bd0cc7d6f50c804008f026d526085777af0136b12aed39da52770a568"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE.md"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

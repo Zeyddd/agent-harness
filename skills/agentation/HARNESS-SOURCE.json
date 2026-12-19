@@ -1,0 +1,18 @@
+{
+  "id": "agentation",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "b4613bb3fa93d4f9e31f5e562c891cd70408d5902393ea57c4a8f68c2238dbbc"
+  },
+  "adaptations": [
+    "upstream/repairs/agentation.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

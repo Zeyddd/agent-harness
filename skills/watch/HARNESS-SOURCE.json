@@ -1,0 +1,26 @@
+{
+  "id": "watch",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "4a31be00847ac7a2dcc10a54a55386d32437e006fd28efc44b7e65a32c912a26"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [
+    {
+      "path": "engine/watch_skill-1.4.3-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/5a/af/f00fa28f726ba5ce261a48b0d2e1cbae1e7b8c978fe05c3e6df0acea14cf/watch_skill-1.4.3-py3-none-any.whl",
+      "sha256": "12db0266b615415de2a34f4bce2beb3bada777ac79b0886315afa36a8073110f",
+      "historical_digest_verified": true
+    }
+  ],
+  "captured_omissions": [
+    "engine/watch_skill-1.4.3-py3-none-any.whl"
+  ]
+}

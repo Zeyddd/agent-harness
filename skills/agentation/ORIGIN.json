@@ -1,0 +1,15 @@
+{
+  "id": 10,
+  "repo": "benjitaylor/agentation",
+  "revision": "0e3236eb1a0f5577852ab7bb5121f5dd46d42f1d",
+  "paths": [
+    "skills/agentation/SKILL.md",
+    "LICENSE"
+  ],
+  "adaptation": "Copy-first workflow using the audited npm version. No application is modified until that project requests the toolbar.",
+  "prerequisites": [
+    "React 18+",
+    "desktop browser",
+    "project package manager"
+  ]
+}

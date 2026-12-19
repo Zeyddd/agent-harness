@@ -1,0 +1,21 @@
+{
+  "id": "vercel-composition-patterns",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/vercel-labs/agent-skills",
+    "revision": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+    "entrypoint": "skills/composition-patterns/SKILL.md",
+    "entrypoint_blob_sha": "d07025bf943345bc1cf15eb923594f889ff881f0",
+    "package_tree_sha": "bf90d0a4b83ea054653350f9c67f6de235d3a368"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [
+    "README.md"
+  ],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

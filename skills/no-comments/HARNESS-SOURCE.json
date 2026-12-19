@@ -1,0 +1,20 @@
+{
+  "id": "no-comments",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/no-comments/SKILL.md",
+    "entrypoint_blob_sha": "25196e15a14ae3c83264eeec5bdb153b7a89829b",
+    "package_tree_sha": "165b06ad43311429a06bcfacd77bbb86b7091e0f"
+  },
+  "adaptations": [
+    "upstream/repairs/no-comments.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

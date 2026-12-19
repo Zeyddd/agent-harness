@@ -1,0 +1,9 @@
+{
+  "id": 65,
+  "repo": "NousResearch/hermes-agent",
+  "revision": "92d9dd4d04fa66d35370c4630d1443431b9476c5",
+  "paths": [
+    "optional-skills/mlops/training/unsloth"
+  ],
+  "notes": "Selected standalone Hermes reference. Training and serving dependencies belong on a compatible execution host. No runtime is started at installation."
+}

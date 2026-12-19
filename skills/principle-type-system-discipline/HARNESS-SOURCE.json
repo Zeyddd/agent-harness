@@ -1,0 +1,20 @@
+{
+  "id": "principle-type-system-discipline",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/principle-type-system-discipline/SKILL.md",
+    "entrypoint_blob_sha": "0a04cf83e8499d583296c50a51bc838f69461e37",
+    "package_tree_sha": "84b9a2eb92026202de0f1ca6e51a0bd500ebfe29"
+  },
+  "adaptations": [
+    "upstream/repairs/principle-type-system-discipline.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

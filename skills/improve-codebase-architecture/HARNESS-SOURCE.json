@@ -1,0 +1,18 @@
+{
+  "id": "improve-codebase-architecture",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "46a7aab0c20b55b31db9472bdd30eff9afb06dbab755baa80a12bfdc76bca94c"
+  },
+  "adaptations": [
+    "upstream/repairs/improve-codebase-architecture.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

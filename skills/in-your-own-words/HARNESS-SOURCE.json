@@ -1,0 +1,19 @@
+{
+  "id": "in-your-own-words",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/in-your-own-words/SKILL.md",
+    "entrypoint_blob_sha": "4b2a476a9017863032c8dba9d12f0a2026943292",
+    "package_tree_sha": "e5ff93020dd4ed33b80d9df9a235d1945c676a0d"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

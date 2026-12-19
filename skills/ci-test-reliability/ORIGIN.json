@@ -1,0 +1,11 @@
+{
+  "id": 26,
+  "repo": "deepseek-ai/deepseek-harness",
+  "revision": "e8f7b93a344964de3dca1ace9e72b6e4d6de87cb",
+  "paths": [
+    ".agents/skills/dsh-ci-test-reliability/SKILL.md",
+    ".agents/skills/dsh-ci-test-reliability/references/ci-flake-diagnosis.md",
+    "LICENSE"
+  ],
+  "notes": "Standalone adaptation of the listed upstream source paths. Uses the target project and its own runner. Root license retained."
+}

@@ -1,0 +1,17 @@
+{
+  "id": "api-design",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "613725460cf1561fb93f0cad8f4570bf7ffefec6b8b4d224adbea3dde6acf112"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

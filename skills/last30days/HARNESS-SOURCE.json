@@ -1,0 +1,17 @@
+{
+  "id": "last30days",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "ccebae81f87766e34f8fb25a32eb7f4c80c6cc25aa569aa63a3ceba5203142d9"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

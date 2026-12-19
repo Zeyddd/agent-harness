@@ -1,0 +1,22 @@
+{
+  "id": "next-instant-navigation",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/vercel/next.js",
+    "revision": "254c50c3fd10e377ef315fe89cb6c4b3964fd985",
+    "entrypoint": "skills/next-cache-components-adoption/SKILL.md",
+    "entrypoint_blob_sha": "6a52990b31807eb8b72429bb9ce5580580b9c282",
+    "package_tree_sha": "f05bccf023c7da2d074a11ff4923e2a0fa7d245a"
+  },
+  "adaptations": [
+    "upstream/repairs/next-instant-navigation.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [
+    "license.md"
+  ],
+  "license_and_notice_paths": [
+    "license.md"
+  ],
+  "recovered_assets": []
+}

@@ -1,0 +1,17 @@
+{
+  "id": "ecc-milestone-review",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "0e8a9f2cc9bb3e6c1fe21a32f6da56702f0792090706a1fdc0f8b57ba04ab479"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "ECC-LICENSE.txt"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

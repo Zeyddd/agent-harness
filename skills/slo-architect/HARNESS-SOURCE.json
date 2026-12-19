@@ -1,0 +1,18 @@
+{
+  "id": "slo-architect",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "fca2c15a01999642c8fceb79c2421b8a5bbc0e21a5ccc103ac1ea34853263cca"
+  },
+  "adaptations": [
+    "upstream/repairs/slo-architect.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

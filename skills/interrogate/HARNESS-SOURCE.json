@@ -1,0 +1,20 @@
+{
+  "id": "interrogate",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/interrogate/SKILL.md",
+    "entrypoint_blob_sha": "3e70013b0a2374561b5f51c1d175a8f0bace7a04",
+    "package_tree_sha": "6f150e30627fd8ee395f4c5860c50d1acde7bc15"
+  },
+  "adaptations": [
+    "upstream/repairs/interrogate.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

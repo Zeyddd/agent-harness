@@ -1,0 +1,17 @@
+{
+  "id": "kubernetes-helm",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "fc431643ae4f42924a0a1a788a36119502a2d800c0e16beb02c09d7f511edba3"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

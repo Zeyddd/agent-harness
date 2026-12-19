@@ -1,0 +1,17 @@
+{
+  "id": "api-connector-builder",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "0fe71602b234e55254650aa99daa750b25a7e67e0f16d82988bf6272192162bc"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

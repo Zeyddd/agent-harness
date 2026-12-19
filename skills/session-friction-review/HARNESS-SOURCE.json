@@ -1,0 +1,18 @@
+{
+  "id": "session-friction-review",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "b49e9b1913341872b47a17586aaffbf1c08f2a988547edef52f2543ae96fb459"
+  },
+  "adaptations": [
+    "upstream/repairs/session-friction-review.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

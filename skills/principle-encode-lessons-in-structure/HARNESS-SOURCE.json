@@ -1,0 +1,19 @@
+{
+  "id": "principle-encode-lessons-in-structure",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/principle-encode-lessons-in-structure/SKILL.md",
+    "entrypoint_blob_sha": "4a96f77fe70e36cb030f9c5efa142f66877bf58a",
+    "package_tree_sha": "1e42cd4db78cc95d0297dc0264c1a74439c90be9"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

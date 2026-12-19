@@ -1,0 +1,17 @@
+{
+  "id": "docker-patterns",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "bf600f22e97eb89743c21252d44447c49b71d2a6b0d2e2fc22d89ad181575fe1"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

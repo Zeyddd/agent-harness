@@ -1,0 +1,18 @@
+{
+  "id": "property-based-testing",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "aee7813dea99f8bc6b39c1d1b79a9d7076944cd8ccce8fe248f707a165974d82"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE",
+    "NOTICE.md"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

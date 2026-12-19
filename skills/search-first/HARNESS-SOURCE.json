@@ -1,0 +1,17 @@
+{
+  "id": "search-first",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "70f37ed5f3e355efcfa40aad59f8aee9980b0c3363804a631a17004dc89c0103"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}

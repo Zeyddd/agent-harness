@@ -1,0 +1,21 @@
+{
+  "id": "vercel-react-view-transitions",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/vercel-labs/agent-skills",
+    "revision": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+    "entrypoint": "skills/react-view-transitions/SKILL.md",
+    "entrypoint_blob_sha": "665db73fe55b2504d1123857f14606472cdefd0a",
+    "package_tree_sha": "b490379f71eee822cf207605ce4fceaff6e10330"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [
+    "README.md"
+  ],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

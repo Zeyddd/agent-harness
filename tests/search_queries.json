@@ -1,0 +1,190 @@
+[
+  {
+    "query": "find all ui skills",
+    "expect": [
+      "ui-ux-pro-max",
+      "web-design-guidelines"
+    ]
+  },
+  {
+    "query": "postgres slow query",
+    "expect": [
+      "postgres"
+    ]
+  },
+  {
+    "query": "review my security",
+    "expect": [
+      "appsec-web"
+    ]
+  },
+  {
+    "query": "review the security of my branch changes",
+    "expect": [
+      "security-change-review"
+    ]
+  },
+  {
+    "query": "my tests are flaky in CI",
+    "expect": [
+      "ci-test-reliability"
+    ]
+  },
+  {
+    "query": "write a database migration to add a column",
+    "expect": [
+      "database-migrations"
+    ]
+  },
+  {
+    "query": "design a REST API with pagination and error format",
+    "expect": [
+      "api-design"
+    ]
+  },
+  {
+    "query": "lint and format python code",
+    "expect": [
+      "ruff"
+    ]
+  },
+  {
+    "query": "set up python project environment and dependencies",
+    "expect": [
+      "uv"
+    ]
+  },
+  {
+    "query": "build a new landing page with distinctive visual design",
+    "expect": [
+      "frontend-design"
+    ]
+  },
+  {
+    "query": "check this form for screen reader and keyboard problems",
+    "expect": [
+      "web-design-guidelines"
+    ]
+  },
+  {
+    "query": "react component re-renders too much",
+    "expect": [
+      "vercel-react-best-practices"
+    ]
+  },
+  {
+    "query": "debug a console error and failing network request in the browser",
+    "expect": [
+      "playwright-cli"
+    ]
+  },
+  {
+    "query": "dockerfile hardening",
+    "expect": [
+      "container-infra-hardening"
+    ]
+  },
+  {
+    "query": "threat model this service",
+    "expect": [
+      "threat-model"
+    ]
+  },
+  {
+    "query": "prompt injection in our RAG chatbot",
+    "expect": [
+      "llm-app-security"
+    ]
+  },
+  {
+    "query": "retrieval quality and chunking for RAG",
+    "expect": [
+      "rag-engineering"
+    ]
+  },
+  {
+    "query": "fix a bug test first with a regression test",
+    "expect": [
+      "tdd"
+    ]
+  },
+  {
+    "query": "reproduce and find the root cause of an unexpected error",
+    "expect": [
+      "principle-fix-root-causes"
+    ]
+  },
+  {
+    "query": "which models should I delegate this task to",
+    "expect": [
+      "routing-rubric"
+    ]
+  },
+  {
+    "query": "audit repo for linter formatter tests and CI baseline",
+    "expect": [
+      "repo-health"
+    ]
+  },
+  {
+    "query": "start a new project and write a spec",
+    "expect": [
+      "project-bootstrap"
+    ]
+  },
+  {
+    "query": "keep API keys and secrets out of code",
+    "expect": [
+      "secrets-management"
+    ]
+  },
+  {
+    "query": "oauth login jwt validation",
+    "expect": [
+      "auth-oidc"
+    ]
+  },
+  {
+    "query": "add logging metrics and tracing",
+    "expect": [
+      "observability-and-instrumentation"
+    ]
+  },
+  {
+    "query": "which github account should I use for the API",
+    "expect": [
+      "forge-accounts"
+    ]
+  },
+  {
+    "query": "find skills",
+    "expect": [
+      "skill-library"
+    ]
+  },
+  {
+    "query": "list all database skills",
+    "expect": [
+      "postgres",
+      "sqlite"
+    ]
+  },
+  {
+    "query": "fastapi endpoint validation with pydantic models",
+    "expect": [
+      "pydantic"
+    ]
+  },
+  {
+    "query": "redis memory usage and slowlog",
+    "expect": [
+      "redis-core"
+    ]
+  },
+  {
+    "query": "fine-tune a language model",
+    "expect": [
+      "unsloth"
+    ]
+  }
+]

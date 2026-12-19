@@ -1,0 +1,19 @@
+{
+  "id": "principle-foundational-thinking",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/principle-foundational-thinking/SKILL.md",
+    "entrypoint_blob_sha": "4571b23e34a5037d44c152d966e37650450c9724",
+    "package_tree_sha": "49fc29c7f64b8f1e0ed56d2359c53243cc4e37d6"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

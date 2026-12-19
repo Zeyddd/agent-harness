@@ -1,0 +1,9 @@
+{
+  "id": 95,
+  "repo": "wshobson/agents",
+  "revision": "9c61ab243def98f72da12abd41cfcf5bcd91af9d",
+  "paths": [
+    "plugins/llm-finetuning/skills/trace-to-training-data"
+  ],
+  "notes": "Selected upstream module and its supporting references."
+}

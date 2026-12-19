@@ -1,0 +1,22 @@
+{
+  "id": "documentation-and-adrs",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/addyosmani/agent-skills",
+    "revision": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+    "entrypoint": "skills/documentation-and-adrs/SKILL.md",
+    "entrypoint_blob_sha": "019bf43d1845051775f83b4d894ee090365091b0",
+    "package_tree_sha": "09b6d9f338a00bdecfc62ba7cad3221c41b48560"
+  },
+  "adaptations": [
+    "upstream/repairs/documentation-and-adrs.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [
+    "LICENSE"
+  ],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

@@ -1,0 +1,20 @@
+{
+  "id": "poteto-mode",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/cursor/plugins",
+    "revision": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "entrypoint": "harness/pstack/claude-code/skills/poteto-mode/SKILL.md",
+    "entrypoint_blob_sha": "94e889568a91ef0c1bef9ea36c4b1e8fc0250b14",
+    "package_tree_sha": "0a9b15956452bc4c5c1a687a125bdc5b2a7fc23a"
+  },
+  "adaptations": [
+    "upstream/repairs/poteto-mode.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

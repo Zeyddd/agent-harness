@@ -1,0 +1,3122 @@
+{
+  "counts": {
+    "total_selected": 132
+  },
+  "commonly_advertised": [
+    "api-design",
+    "backend-engineering",
+    "building-pydantic-ai-agents",
+    "ci-test-reliability",
+    "database-migrations",
+    "docker-patterns",
+    "ecc-milestone-review",
+    "evals-start",
+    "forge-accounts",
+    "frontend-design",
+    "improve-codebase-architecture",
+    "llm-app-security",
+    "observability-and-instrumentation",
+    "playwright-cli",
+    "playwright-fixtures",
+    "postgres",
+    "project-bootstrap",
+    "rag-engineering",
+    "repo-health",
+    "routing-rubric",
+    "search-first",
+    "secrets-management",
+    "security-change-review",
+    "test-strategy",
+    "text-to-sql-engineering",
+    "unslop-ui",
+    "vercel-react-best-practices",
+    "web-design-guidelines"
+  ],
+  "task_selected": [
+    {
+      "category": "Interaction and reporting",
+      "name": "playwright-cli",
+      "purpose": "Drive a real browser from the shell with Microsoft's Playwright CLI: open pages, take snapshots, click, type, screenshot, trace, mock requests and record video.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Replaces the Playwright MCP tool server and a second browser CLI with one browser route that needs only a shell and the playwright-cli binary.",
+      "routine_advertisement": true,
+      "aliases": [
+        "playwright",
+        "browser-automation"
+      ],
+      "task_vocabulary": [
+        "interactive browser",
+        "browser automation",
+        "playwright",
+        "screenshot",
+        "snapshot",
+        "web page",
+        "fill form",
+        "trace",
+        "video recording"
+      ],
+      "examples": [
+        "Open the local dev server in a browser, click through the signup form and screenshot the result.",
+        "Use playwright-cli to check what this page shows after login."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "@playwright/cli 0.1.26 installed globally (npm install -g @playwright/cli@0.1.26) and a Playwright Chromium browser",
+            "when": "Any browser session with this skill.",
+            "evidence": "SKILL.md; HARNESS-SOURCE.json"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Interaction and reporting",
+      "name": "agentation",
+      "purpose": "Use visual annotation feedback when it serves the task; installing its toolbar or live-sync service needs the corresponding scope. Type-to-run only.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Use an available or already selected visual-annotation facility when the task calls for that feedback. Loading its guide does not install a new integration; a new installation follows actual setup authorization, without a second skill-selection prompt.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "A compatible React app and the declared agentation@3.1.2 development dependency",
+            "when": "When integrating the local annotation toolbar.",
+            "evidence": "SKILL.md#L8"
+          },
+          {
+            "requirement": "An authorized Agentation MCP endpoint",
+            "when": "Only when live annotation synchronization is explicitly requested.",
+            "evidence": "SKILL.md#L10; upstream-setup.md"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Delivery and operations",
+      "name": "airgapped-deploy",
+      "purpose": "Guide building, transferring, loading and verifying complete offline bundles for air-gapped on-prem deployments, including images, wheels, charts, models, SBOMs and vulnerability data.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Air-gapped government deployments fail on hidden runtime downloads, wrong-platform wheels and tag-pinned images, and agents rarely check model caches, telemetry or offline vulnerability scanning without explicit guidance.",
+      "routine_advertisement": false,
+      "aliases": [
+        "offline-deploy",
+        "air-gap"
+      ],
+      "task_vocabulary": [
+        "air-gapped deployment",
+        "offline install",
+        "zarf package",
+        "docker save load",
+        "skopeo copy",
+        "pip download platform",
+        "uv offline",
+        "helm oci registry",
+        "HF_HUB_OFFLINE",
+        "sbom syft",
+        "osv-scanner offline",
+        "internal registry"
+      ],
+      "examples": [
+        "Prepare our RAG stack for deployment on a government network with no internet",
+        "Make sure the embedding model never tries to download from Hugging Face at runtime",
+        "Bundle the Python wheels for a RHEL 9 x86_64 server running Python 3.12 from my Mac",
+        "Package our Helm chart and images with Zarf for an offline Kubernetes cluster"
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Network access on the connected build machine",
+            "when": "Building the bundle, downloading models and vulnerability databases",
+            "evidence": "SKILL.md#boundary"
+          },
+          {
+            "requirement": "User approval to install bundling tools such as Zarf, skopeo, Syft or osv-scanner",
+            "when": "A required tool is not already installed",
+            "evidence": "SKILL.md#boundary"
+          },
+          {
+            "requirement": "The customer's transfer process and media rules",
+            "when": "Moving the bundle into the enclave",
+            "evidence": "SKILL.md#procedure"
+          },
+          {
+            "requirement": "User approval of the release for a named cluster, registry, namespace and package digest",
+            "when": "Running zarf init, zarf package deploy, registry pushes or helm install inside the enclave; audits stop at a report",
+            "evidence": "SKILL.md#boundary"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Backend and APIs",
+      "name": "api-connector-builder",
+      "purpose": "External API integration, authentication, pagination, retries and rate limits.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Backend and APIs",
+      "name": "api-design",
+      "purpose": "HTTP contracts, pagination, idempotency, errors and authorization semantics.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Security",
+      "name": "appsec-web",
+      "purpose": "Review FastAPI backends and React/TypeScript frontends for authorization, CORS, CSRF, JWT, mass assignment, upload, SSRF, XSS, token storage and deployment flaws, and report evidenced findings without changing code.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "FastAPI plus React is the user's main web stack, and several of its security defaults (Starlette CORS reflection, unbounded file parts, PyJWT optional exp) are counter-intuitive and commonly misreported.",
+      "routine_advertisement": false,
+      "aliases": [
+        "web-security-review",
+        "api-security-review"
+      ],
+      "task_vocabulary": [
+        "security review",
+        "FastAPI security",
+        "React XSS",
+        "CORS credentials",
+        "CSRF",
+        "JWT validation",
+        "IDOR",
+        "mass assignment",
+        "SSRF",
+        "file upload security",
+        "OWASP API Top 10",
+        "HSTS"
+      ],
+      "examples": [
+        "Do a security review of our FastAPI backend and React frontend.",
+        "Check our API for IDOR and mass assignment problems.",
+        "Is our CORS and JWT setup safe for production?",
+        "Write a security best-practices report for this repo but don't change anything."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "architect",
+      "purpose": "Sketch types, signatures, and module structure before code, then stay in the loop while implementation fills in. Use for /architect, 'architect this', 'design this', or non-trivial work where jumping to code would lock in the wrong shape.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/architect"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "arena",
+      "purpose": "Spawn N parallel candidates at the same task, pick a base, graft the strongest parts of the losers into it. Use for /arena, 'arena this', 'throw it in the arena', or when one attempt at a non-trivial artifact would lock in the wrong shape.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/arena"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Security",
+      "name": "auth-oidc",
+      "purpose": "Design and review OAuth 2.0/OIDC flows, JWT and JWKS validation, sessions, API keys, service-to-service auth and object/tenant authorisation for FastAPI services and React SPAs.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Auth and authorisation flaws are the most consequential defects in the user's FastAPI/React services, and models routinely get JWT validation, browser token storage and per-object checks wrong without current RFC and ASVS guidance.",
+      "routine_advertisement": false,
+      "aliases": [
+        "oauth-oidc",
+        "authn-authz"
+      ],
+      "task_vocabulary": [
+        "OAuth",
+        "OIDC login",
+        "PKCE",
+        "backend for frontend",
+        "JWT validation",
+        "JWKS",
+        "refresh token",
+        "session cookie",
+        "CSRF",
+        "argon2id",
+        "API keys",
+        "tenant authorization"
+      ],
+      "examples": [
+        "Add Keycloak login to our React app and protect the FastAPI endpoints.",
+        "Review how this service validates JWTs from Azure AD.",
+        "Should the SPA keep tokens in localStorage or use a BFF?",
+        "Make sure users can only read documents in their own tenant."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Network access to the identity provider's JWKS and metadata endpoints, or an on-prem IdP reachable from the service",
+            "when": "Running or testing token validation against a real issuer",
+            "evidence": "SKILL.md#token-validation-checklist-resource-server"
+          },
+          {
+            "requirement": "A real browser",
+            "when": "Verifying cookie flags and the full login redirect",
+            "evidence": "SKILL.md#verify"
+          }
+        ]
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "automate-me",
+      "purpose": "Use for \\\"automate me\\\", \\\"create/update/refresh my -mode skill\\\", \\\"turn/capture my preferences or working style into a skill\\\", or wanting agents to follow how the user works. Drafts or revises a personal -mode skill via create-skill + unslop, optionally pulling fresh evidence from recent transcri",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/automate-me"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Machine learning",
+      "name": "axolotl",
+      "purpose": "Guidance for requested or existing fine-tuning work; loading instructions does not start a training job or download models.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Choose when Axolotl fine-tuning is requested or already used. Respect runtime compatibility and actual compute/data scope; the guide itself does not authorize a new training run.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "An Axolotl release and dependency lock compatible with the checked accelerator, available memory, and licensed target model",
+            "when": "Before running the selected training workload.",
+            "evidence": "SKILL.md#L6"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Backend and APIs",
+      "name": "backend-engineering",
+      "purpose": "Service contracts, sync/async choice, bounded concurrency, cancellation, timeouts, queues and efficient data handling.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [
+        "api",
+        "retries",
+        "retry",
+        "timeout"
+      ],
+      "examples": [
+        "Investigate an API timeout and decide who owns retries."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "be-delusional",
+      "purpose": "Push a task by an order of magnitude with a hard invariant and an objective proof bar, rewrite the prompt, and stop. Use for /be-delusional. Type-to-run only.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Owner request 2026-12-08; type-to-run only.",
+      "routine_advertisement": false,
+      "aliases": [
+        "DannyMac180/skills:be-delusional"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Interaction and reporting",
+      "name": "before-and-after",
+      "purpose": "Produce real before/after media for relevant reporting. Publishing or attaching to a PR follows the existing task authorization. Type-to-run only.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Select for real comparison media within an authorized change/PR-reporting task. Preparing evidence and posting it are separate actions; existing authorization governs posting, rather than a new skill menu.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "A Node.js runtime for the formatter, existing captures or playwright-cli if capture is needed, and authorized GitHub access to attach media",
+            "when": "When running the before/after PR attachment workflow.",
+            "evidence": "SKILL.md#capture; SKILL.md#L55; SKILL.md#L118"
+          }
+        ]
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "benchmark-checklist",
+      "purpose": "Vet a perf measurement (limiter, tuning, limits, errors, repeatability, relevance, and whether the work happened) before you report or act on it. Use when you run a benchmark or report a speedup or regression you measured.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/benchmark-checklist"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "blast-radius",
+      "purpose": "Find what a change could break somewhere else before it ships, beyond the diff, and prove the one fact it's safe because of by running real code instead of writing it up. Use for 'blast radius of X', 'what could this break', or reviewing a small diff you don't trust.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/blast-radius"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "bro",
+      "purpose": "Restate the last message in plain human language, with no jargon.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/bro"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Interaction and reporting",
+      "name": "bug-triage",
+      "purpose": "Turn supplied reports/screenshots/recordings into a grounded issue analysis without automatically publishing it.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Read access to the current project's tracker and the relevant attached evidence",
+            "when": "When checking duplicates and supporting the issue. Posting requires separate task authorization.",
+            "evidence": "SKILL.md#L6"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Frontend and UX",
+      "name": "building-components",
+      "purpose": "Deeper component-library engineering, accessibility, APIs, tokens and distribution. Type-to-run only.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Backend and APIs",
+      "name": "building-pydantic-ai-agents",
+      "purpose": "Pydantic AI tools, structured output, streaming and testing; no silent vendor/platform migration.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Python 3.11+ with Pydantic AI",
+            "when": "When running the agent code.",
+            "evidence": "SKILL.md#L5; references/AGENTS-CORE.md"
+          },
+          {
+            "requirement": "Credentials for the selected model provider or Pydantic AI Gateway",
+            "when": "For live model calls.",
+            "evidence": "SKILL.md#model-access"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Testing and review",
+      "name": "ci-test-reliability",
+      "purpose": "Investigate flakes, timing, order dependence and local/CI differences.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Security",
+      "name": "container-infra-hardening",
+      "purpose": "Review and harden Dockerfiles, images, Compose files, Kubernetes/Helm manifests and Terraform, render before scanning, run Trivy and Checkov offline, and triage findings by exploitability.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "The user ships Compose and Helm workloads to on-prem and air-gapped government clusters, where hardening must be proven to start and scanners must run without network access.",
+      "routine_advertisement": false,
+      "aliases": [
+        "infra-hardening",
+        "iac-scanning"
+      ],
+      "task_vocabulary": [
+        "harden Dockerfile",
+        "non-root container",
+        "read-only root filesystem",
+        "pod security standards",
+        "RBAC least privilege",
+        "NetworkPolicy default deny",
+        "image digest pinning",
+        "trivy",
+        "checkov",
+        "air-gapped scan",
+        "helm template scan",
+        "terraform misconfiguration"
+      ],
+      "examples": [
+        "Harden our Helm chart so it passes the restricted pod security profile.",
+        "Scan these images and manifests; the cluster has no internet access.",
+        "Review the docker-compose file for production before we deploy.",
+        "Triage this Trivy report and tell me what actually matters."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Trivy and/or Checkov installed (installation is proposed to the user, not performed)",
+            "when": "Running the scanner commands",
+            "evidence": "SKILL.md#scanners"
+          },
+          {
+            "requirement": "A Trivy vulnerability DB copied from a connected host or an internal registry mirror",
+            "when": "Scanning images or dependencies in an air-gapped environment",
+            "evidence": "SKILL.md#scanners"
+          },
+          {
+            "requirement": "helm, docker compose and terraform CLIs; terraform plan also needs state and provider credentials",
+            "when": "Rendering Helm, Compose or Terraform plans before scanning",
+            "evidence": "SKILL.md#procedure"
+          },
+          {
+            "requirement": "Cluster access and the user's go-ahead",
+            "when": "Running kubectl auth can-i or server-side dry-run checks",
+            "evidence": "SKILL.md#verify"
+          },
+          {
+            "requirement": "jq, or another JSON filter already available locally",
+            "when": "Printing only the reviewed fields of a rendered Compose model",
+            "evidence": "SKILL.md#procedure"
+          }
+        ]
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "correct",
+      "purpose": "Find the mistakes agents keep repeating in this repo and make each one impossible. Try architecture first, then types, then a lint whose error names the fix, then a test, and write docs last. Prove each check fails on a real past mistake. Repeat this each time the operator corrects you. Use for /cor",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/correct"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "create-formal-verification-skill",
+      "purpose": "Generate a project-local skill that formally verifies the code where a bug costs the most and tests reach the least, in any language, with whichever verification tool fits. Use for /create-formal-verification-skill, \\\"model-check this race\\\", \\\"prove this invariant\\\", or when concurrency, retries, s",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/create-formal-verification-skill"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "create-verification-skill",
+      "purpose": "Generate a project-local verification skill that drives your app the way a user does — any language, framework, or platform. Use for /create-verification-skill, \\\"make a control skill for this repo\\\", or when a project has no scripted way to prove UI/CLI/service behavior.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/create-verification-skill"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Data",
+      "name": "database-migrations",
+      "purpose": "Schema/data transitions, compatibility, deployment ordering and recovery limits.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "A PostgreSQL migration runner that supports execution outside a transaction block",
+            "when": "Only when creating indexes with CREATE INDEX CONCURRENTLY.",
+            "evidence": "SKILL.md#L24"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Delivery and operations",
+      "name": "delivery-pipeline",
+      "purpose": "Set up or change CI quality gates, the build-to-release path, rollout strategy, readiness checks and rollback plan using the project's existing pipeline and hosting platform.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Merges deployment-patterns and ci-cd-and-automation so one guide owns the pipeline from first gate to recovery, without duplicate triggers for the same request.",
+      "routine_advertisement": false,
+      "aliases": [
+        "ci-cd",
+        "deployment",
+        "release-pipeline",
+        "deployment-patterns",
+        "ci-cd-and-automation"
+      ],
+      "task_vocabulary": [
+        "CI pipeline",
+        "GitHub Actions workflow",
+        "quality gates",
+        "deployment",
+        "canary release",
+        "blue/green",
+        "rollback plan",
+        "readiness probe",
+        "health check",
+        "feature flag rollout",
+        "slow CI",
+        "release artifact"
+      ],
+      "examples": [
+        "Add a CI workflow that runs lint, type check and tests on every PR.",
+        "Plan the rollout and rollback for tomorrow's release that includes a schema change.",
+        "Our readiness endpoint always returns ok; make it actually check the database.",
+        "CI takes 25 minutes; speed it up without dropping checks."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "An authorized deployment target with the project's actual hosting, build and health-check tooling",
+            "when": "Deploying or smoke-testing the changed runtime behavior",
+            "evidence": "SKILL.md#procedure"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Interaction and reporting",
+      "name": "diagram-design",
+      "purpose": "Draw one standalone editorial diagram (architecture, flow, sequence, state, ER, timeline, chart and about forty other types) as self-contained HTML with inline SVG, with optional import from Mermaid, draw.io, Excalidraw or PlantUML and SVG/PNG export.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Select when the deliverable is a single diagram file. A whole-repository map with floorplan. The installed skill stays read-only; branding lives in a profile or a project-owned copy.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cathrynlavery/diagram-design:skills/diagram-design"
+      ],
+      "task_vocabulary": [
+        "architecture diagram",
+        "flowchart",
+        "sequence diagram",
+        "state machine",
+        "ER diagram",
+        "swimlane",
+        "Sankey",
+        "Gantt chart",
+        "deployment diagram",
+        "Mermaid import",
+        "draw.io import",
+        "SVG export",
+        "PNG export"
+      ],
+      "examples": [
+        "Draw an architecture diagram of the ingestion service as an SVG.",
+        "Turn this Mermaid sequence diagram into a clean editorial diagram.",
+        "Make a swimlane diagram of the order approval process and export it as PNG."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Python 3 for the bundled geometry check, self-check, import extractors and SVG export helpers",
+            "when": "When verifying a diagram, importing a source diagram or exporting SVG.",
+            "evidence": "SKILL.md#L215; SKILL.md#L290; SKILL.md#L337; references/export.md#L34"
+          },
+          {
+            "requirement": "Playwright for Python with a compatible browser, provisioned with the user's approval",
+            "when": "Only for PNG export.",
+            "evidence": "references/export.md#L294"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Delivery and operations",
+      "name": "docker-patterns",
+      "purpose": "Container development and deployment when relevant.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "A Docker engine and Compose when the project's workflow uses Compose",
+            "when": "When executing image build or service verification commands.",
+            "evidence": "SKILL.md#L13; SKILL.md#L17"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Architecture and cleanup",
+      "name": "documentation-and-adrs",
+      "purpose": "Reconcile project/architecture documents and document significant decisions; history is a clue, not proof of accuracy.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Testing and review",
+      "name": "ecc-milestone-review",
+      "purpose": "One proportional change review covering requirements, contracts and material risks; zero findings is valid.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "AI engineering",
+      "name": "evals-start",
+      "purpose": "Route an AI evaluation task to the appropriate member of this family.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "figure-it-out",
+      "purpose": "Design an auditable playbook when no narrower one fits: a large migration, an ambitious multi-part change, or work a human reviews after stepping away. Scales rigor to the task, runs a hypothesis loop, and logs decisions. Use for /figure-it-out or 'figure it out'.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/figure-it-out"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Delivery and operations",
+      "name": "forge-accounts",
+      "purpose": "Run GitHub or GitLab API actions under the intended account through the harness forge helper, keeping credentials in the native store.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Moves the forge-identity procedure out of the always-loaded policy into on-demand guidance.",
+      "routine_advertisement": true,
+      "aliases": [
+        "forge-identity"
+      ],
+      "task_vocabulary": [
+        "github api",
+        "gitlab api",
+        "gh account",
+        "glab",
+        "pull request",
+        "merge request",
+        "commit author",
+        "push identity"
+      ],
+      "examples": [
+        "Open a PR on a work repo with the right GitHub account.",
+        "Which account will this push use?"
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "The agent-harness forge helper (harness.py) at the path the global instructions give",
+            "when": "Any forge API call; if it is missing or fails, stop and tell the user",
+            "evidence": "SKILL.md#prerequisites"
+          },
+          {
+            "requirement": "The private project-to-account mapping forge-accounts.json, or an account the user names for explicit selection",
+            "when": "Resolving which identity a forge call uses",
+            "evidence": "SKILL.md#prerequisites"
+          },
+          {
+            "requirement": "Credentials for the intended account in the native credential store",
+            "when": "Running the forge call; a missing credential needs a native sign-in or the user's decision",
+            "evidence": "SKILL.md#procedure"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Frontend and UX",
+      "name": "frontend-design",
+      "purpose": "Default visual author for new UI/redesign; preserve an established design system.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Understanding work",
+      "name": "grill-with-docs",
+      "purpose": "Clarify material choices with examples and a recommendation; challenge assumptions using the project.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "how",
+      "purpose": "Use for \\\"how does X work\\\", code walkthroughs before changing something, and placement / ownership / layering questions (\\\"where should this live\\\", \\\"which package owns this\\\", \\\"is this the right layer\\\"). Explains subsystem architecture, runtime flow, onboarding mental models. Use why for motiva",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/how"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Architecture and cleanup",
+      "name": "improve-codebase-architecture",
+      "purpose": "Diagnose difficult change paths, boundaries and contracts.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "in-your-own-words",
+      "purpose": "Restate in your own words what you think the user's goals are and what problem they're trying to solve. Use for /in-your-own-words.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/in-your-own-words"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "interrogate",
+      "purpose": "Use for \\\"interrogate\\\", \\\"adversarial review\\\", \\\"multi-model review\\\", \\\"challenge this\\\", \\\"stress test this code\\\", \\\"find blind spots\\\", or \\\"tear this apart\\\". Adversaries try to break a change or design, and findings count only when reachable through the product's real entry points.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/interrogate"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Backend and APIs",
+      "name": "job-queues",
+      "purpose": "Guide the design, configuration and review of background jobs in Python services using Celery, arq or RQ on Redis or RabbitMQ.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Queue bugs (duplicate effects, lost jobs, redelivery loops) come from delivery semantics and timeout interplay that agents routinely misconfigure, and the user runs FastAPI services with Redis-backed queues.",
+      "routine_advertisement": false,
+      "aliases": [
+        "task-queues",
+        "background-jobs",
+        "celery"
+      ],
+      "task_vocabulary": [
+        "celery task",
+        "arq worker",
+        "rq job",
+        "acks_late",
+        "visibility timeout",
+        "task retry backoff",
+        "dead letter queue",
+        "idempotent job",
+        "transactional outbox",
+        "celery beat schedule",
+        "queue depth monitoring"
+      ],
+      "examples": [
+        "Add a Celery task that re-indexes a document after upload and make it safe to retry",
+        "Our arq jobs run twice after deploys; find out why",
+        "Should this FastAPI service use Celery, arq or RQ for PDF processing?",
+        "Long Celery tasks keep getting executed again on Redis after an hour"
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Access to the project's queue library, broker configuration and worker deployment settings",
+            "when": "Changing acknowledgement, timeout, retry or shutdown settings",
+            "evidence": "SKILL.md#procedure"
+          },
+          {
+            "requirement": "A disposable test environment where a worker can be killed",
+            "when": "Verifying redelivery and duplicate-run behavior",
+            "evidence": "SKILL.md#verify"
+          }
+        ]
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "ketchup",
+      "purpose": "Catch the user up on what changed in this chat since their last message, in plain words and small visuals. List every item waiting on them with what they need to decide it from the reply alone. Use for /ketchup.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/ketchup"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "ketchup-video",
+      "purpose": "Catch the user up like /ketchup, with a short subtitled video of slides for what happened and the waiting calls as text under it. Use for /ketchup-video.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/ketchup-video"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Delivery and operations",
+      "name": "kubernetes-helm",
+      "purpose": "Kubernetes/Helm configuration and troubleshooting when relevant.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "kubectl 1.30+ and Helm 3.18+ or Helm 4, with access to the authorized Kubernetes cluster",
+            "when": "When performing live Kubernetes or Helm operations.",
+            "evidence": "SKILL.md#L5"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Understanding work",
+      "name": "last30days",
+      "purpose": "Recent practitioner research when freshness matters to the task, with primary-source checks for technical conclusions.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Select for an actual request requiring recent practitioner experience. The recency/research intent is sufficient; preserve primary-source verification for technical claims and do not add trend research to unrelated tasks.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Python 3 and access to the public Hacker News and GitHub APIs",
+            "when": "When the bundled script is used for software-topic research.",
+            "evidence": "SKILL.md#L6; scripts/public_research.py"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Delivery and operations",
+      "name": "linux-server-ops",
+      "purpose": "Guide writing hardened systemd units, debugging with journalctl, configuring nginx or Caddy reverse proxies and TLS, and applying server config changes safely after validation.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Server changes are shared, hard-to-reverse state where agents often skip config tests, leak secrets through environment variables or misconfigure proxy headers and timeouts for FastAPI apps.",
+      "routine_advertisement": false,
+      "aliases": [
+        "systemd-service",
+        "reverse-proxy"
+      ],
+      "task_vocabulary": [
+        "systemd unit",
+        "journalctl",
+        "nginx reverse proxy",
+        "caddy reverse_proxy",
+        "uvicorn behind proxy",
+        "systemd hardening",
+        "systemd-analyze security",
+        "tls certificate renewal",
+        "ufw firewall",
+        "logrotate",
+        "websocket proxy",
+        "client_max_body_size"
+      ],
+      "examples": [
+        "Write a systemd service for our FastAPI app with sensible sandboxing",
+        "The service keeps restarting on the server; find out why from the logs",
+        "Put nginx in front of uvicorn with HTTPS and support for streaming responses",
+        "Uploads over 1 MB fail with 413 behind the proxy"
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "User approval before any change to system configuration, firewall rules or service state",
+            "when": "Applying units, proxy configs, TLS or firewall changes",
+            "evidence": "SKILL.md#boundary"
+          },
+          {
+            "requirement": "Shell access to the target host with systemd, and nginx or Caddy installed",
+            "when": "Validating and inspecting configuration",
+            "evidence": "SKILL.md#safe-change-procedure"
+          },
+          {
+            "requirement": "Network access",
+            "when": "Generating TLS config with the TLSRef configurator or issuing public ACME certificates",
+            "evidence": "SKILL.md#tls-and-renewal"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Security",
+      "name": "llm-app-security",
+      "purpose": "Review or design LLM, RAG and agent features so that prompt injection cannot cross tenant boundaries, misuse tools, exfiltrate data or reach unsafe output sinks, using controls enforced outside the model.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "The user builds RAG and agent services over sensitive regulatory and government data, where in-model defenses are unreliable and the deciding controls (data-layer ACLs, tool scope, approvals, egress) are easy to get wrong.",
+      "routine_advertisement": true,
+      "aliases": [
+        "prompt-injection-review",
+        "rag-security",
+        "agent-security"
+      ],
+      "task_vocabulary": [
+        "prompt injection",
+        "indirect prompt injection",
+        "RAG access control",
+        "tenant filter vector DB",
+        "agent tool permissions",
+        "human approval tool call",
+        "data exfiltration markdown image",
+        "RAG poisoning",
+        "system prompt leakage",
+        "LLM output sanitization",
+        "OWASP LLM Top 10",
+        "MCP tool security"
+      ],
+      "examples": [
+        "Review our FastAPI RAG service for prompt injection and cross-tenant leaks.",
+        "Can a poisoned document make our agent email data out? Check the tool layer.",
+        "Design approvals for an agent that can delete records and send emails.",
+        "Is it safe to render the model's Markdown answer in our React chat UI?"
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "maintain-formal-verification-skill",
+      "purpose": "Bring a project's formal verification back in line with the code after the code changes: find the commits that touched verified code, update the model, harness, or properties to describe the code as it is now, rerun, and say whether each failure is drift in the verification or a bug in the code. Use",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/maintain-formal-verification-skill"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "maintain-verification-skill",
+      "purpose": "Periodic pass that keeps a project's verification skill and feature map honest: parallel source readers per feature, one live session driving every feature, at most one PR of proven corrections. Use for /maintain-verification-skill or \\\"audit the verify skill\\\".",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/maintain-verification-skill"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Machine learning",
+      "name": "mlflow",
+      "purpose": "Experiment tracking/model lifecycle where used.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Choose when MLflow is present or requested. A specialist tracking/lifecycle reference should follow the stack rather than require a separate user command.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Python 3.10+ and MLflow 3.x. The sample tracking workflow also uses scikit-learn",
+            "when": "When executing the tracking, registration or serving examples.",
+            "evidence": "SKILL.md#L5; SKILL.md#L22"
+          }
+        ]
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "no-comments",
+      "purpose": "Delete code comments under pstack's strict exception list, fix flagged workarounds, and offer encodings for claimed constraints.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/no-comments"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Delivery and operations",
+      "name": "observability-and-instrumentation",
+      "purpose": "Logs, traces and metrics on the actual application path and question being diagnosed.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Testing and review",
+      "name": "playwright-fixtures",
+      "purpose": "Reusable browser-test setup and isolated test data in the existing test suite.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "The existing Playwright suite and access to the owning seed or test API for real-data fixtures",
+            "when": "When exercising fixture isolation or authenticated setup.",
+            "evidence": "SKILL.md#L8; core/test-data.md"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Data",
+      "name": "postgres",
+      "purpose": "PostgreSQL schema, queries, indexes, plans, pooling, locking and RLS, with an inspect-first safety procedure and per-topic rule files.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "One owner for PostgreSQL work: Supabase's rule library plus the ECC postgres-patterns safety procedure.",
+      "routine_advertisement": true,
+      "aliases": [
+        "supabase-postgres-best-practices",
+        "postgres-patterns",
+        "postgresql"
+      ],
+      "task_vocabulary": [
+        "postgres",
+        "postgresql",
+        "slow query",
+        "explain analyze",
+        "index",
+        "connection pooling",
+        "row level security",
+        "lock",
+        "vacuum",
+        "supabase database"
+      ],
+      "examples": [
+        "Why is this Postgres query slow?",
+        "Add RLS policies for a multi-tenant table."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "poteto-help",
+      "purpose": "Guides users through pstack setup, /poteto-mode, and picking the skill, playbook, or principle for a task. Type /poteto-help with a question.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/poteto-help"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "poteto-mode",
+      "purpose": "poteto's agent style for concise, detailed responses, deliberate subagents, unslopped prose, simple code, and verified work. Use for poteto, /poteto-mode, or requests to work in this style.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/poteto-mode"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-attack-the-premise",
+      "purpose": "Apply when two or more fixes that share one premise have failed the same gate. Write the premise down and test it directly before you write another fix that assumes it.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-attack-the-premise"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-boundary-discipline",
+      "purpose": "Apply when wiring validation, error handling, or framework adapters. Concentrate guards at system boundaries (CLI, config, network, external APIs); trust internal types and keep business logic in pure functions.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-boundary-discipline"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-build-the-lever",
+      "purpose": "Apply to any non-trivial work, not just bulk work: edits, migrations, analyses, checks. Build the tool that does it or proves it (codemod, script, generator, or a skill your subagents follow) instead of working by hand. The tool is the artifact a reviewer can rerun.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-build-the-lever"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-encode-lessons-in-structure",
+      "purpose": "Apply when you catch yourself writing the same instruction a second time, or notice a recurring correction. Encode the rule as a lint, metadata flag, runtime check, or script instead of more text.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-encode-lessons-in-structure"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-exhaust-the-design-space",
+      "purpose": "Apply when facing a novel UI interaction or architectural decision with no precedent in the codebase. Build 2-3 competing prototypes and compare side by side before committing.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-exhaust-the-design-space"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-experience-first",
+      "purpose": "Apply when product, UX, or feature-scope tradeoffs come up. Choose user delight over implementation convenience; ship fewer polished features over more rough ones.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-experience-first"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-explain-the-number",
+      "purpose": "Apply before you measure, and before you trust, report, or act on a number you measured: a speedup, a regression, a throughput, a latency, or an eval result. Find what limits it, and rule out that it measured something other than the work you think.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-explain-the-number"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-fix-root-causes",
+      "purpose": "Apply when debugging. Trace each symptom back to the first place the system went wrong and fix it there. A guard is a fix only when the state it handles is legitimate.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-fix-root-causes"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-foundational-thinking",
+      "purpose": "Apply before writing logic: choosing core types and data structures, sequencing scaffold-vs-feature work, asking what concurrent actors share. Get the data structures right so downstream code becomes obvious.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-foundational-thinking"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-guard-the-context-window",
+      "purpose": "Apply when context is filling up: large outputs, long files, repeated reads, fan-out planning. Route bulk to subagents; keep summaries in the main thread, not raw payloads.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-guard-the-context-window"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-laziness-protocol",
+      "purpose": "Apply when refactoring, evaluating diff size, or tempted to add abstractions, layers, or signal threading. Bias toward deletion and the smallest change that solves the problem.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-laziness-protocol"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-make-operations-idempotent",
+      "purpose": "Apply when designing commands, lifecycle steps, or processing loops that run amid crashes, restarts, and retries. Converge to the same end state regardless of partial prior runs.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-make-operations-idempotent"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-migrate-callers-then-delete-legacy-apis",
+      "purpose": "Apply when introducing a new internal API while old callers still exist. Migrate callers and delete the old API in the same wave instead of preserving compatibility layers.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-migrate-callers-then-delete-legacy-apis"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-minimize-reader-load",
+      "purpose": "Apply when reviewing or shaping code that's hard to trace. Count layers between question and answer, and hidden state in the reader's head; collapse one-caller wrappers and shrink mutable scope.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-minimize-reader-load"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-model-the-domain",
+      "purpose": "Apply when writing stateful logic, or when code branches a lot or repeats a shape assumption across files.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-model-the-domain"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-never-block-on-the-human",
+      "purpose": "Apply when tempted to ask 'should I do X?' on reversible work.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-never-block-on-the-human"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-outcome-oriented-execution",
+      "purpose": "Apply during planned rewrites and migrations with explicit phase boundaries. Converge on the target architecture; don't preserve smooth intermediate states with throwaway compatibility code.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-outcome-oriented-execution"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-prove-it-works",
+      "purpose": "Apply after completing a task, before declaring done. Verify against the real artifact (run the feature, read the actual value, inspect the diff), not a proxy, self-report, or 'it compiles.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-prove-it-works"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-redesign-from-first-principles",
+      "purpose": "Apply when integrating a new requirement into an existing design.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-redesign-from-first-principles"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-separate-before-serializing-shared-state",
+      "purpose": "Apply when concurrent actors might write to the same file, branch, key, or state object. Eliminate the sharing first; serialize structurally only when one shared writer is a real invariant.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-separate-before-serializing-shared-state"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-sequence-verifiable-units",
+      "purpose": "Apply to multi-step work (sweeps, migrations, runs of similar edits) and to how you stack commits and PRs. Break work into small units that each end in a verifiable state, check each before the next, and order delivery so the sequence proves itself to a reviewer.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-sequence-verifiable-units"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-subtract-before-you-add",
+      "purpose": "Apply when sequencing an addition, refactor, or rewrite. Remove dead code, redundant validators, and stub references first, then build on the simpler base.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-subtract-before-you-add"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-test-behavior-not-implementation",
+      "purpose": "Apply when you write, change, or keep a test. Assert what the code's users can observe, so that the test fails when that behavior breaks and keeps passing when only the internals change.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-test-behavior-not-implementation"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "principle-type-system-discipline",
+      "purpose": "Apply when designing types, reviewing a function signature, or writing code in any statically-typed language. Make illegal states unrepresentable, brand semantic primitives, parse external data at boundaries, exhaust variants, derive from authoritative schemas.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/principle-type-system-discipline"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Understanding work",
+      "name": "project-bootstrap",
+      "purpose": "Turn a new project or an unclear feature into a confirmed goal, a one-page SPEC, a working format/lint/type/test baseline and a short AGENTS.md before code is written.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "The user's core policy requires an interview and recorded goal, non-goals, acceptance criteria and check commands before coding new work, and points to this skill by name for the procedure.",
+      "routine_advertisement": true,
+      "aliases": [
+        "spec-first",
+        "kickoff",
+        "new-project-setup"
+      ],
+      "task_vocabulary": [
+        "new project",
+        "greenfield",
+        "write a spec",
+        "SPEC.md",
+        "requirements unclear",
+        "acceptance criteria",
+        "interview me",
+        "AGENTS.md",
+        "tooling baseline",
+        "ADR"
+      ],
+      "examples": [
+        "I want to start a new FastAPI service for document ingestion; help me set it up properly.",
+        "Add multi-tenant support, but I haven't thought through the details yet.",
+        "Interview me and write a spec before we build the Arabic search feature.",
+        "Bootstrap a TypeScript React app with linting, type checks and CI."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "uv (Python) or npm (TypeScript) available, with network access or an internal package mirror",
+            "when": "Setting the tooling baseline for a new project",
+            "evidence": "SKILL.md#procedure"
+          },
+          {
+            "requirement": "User approval of the proposed tool installs and generated files",
+            "when": "Before running installs or writing the baseline configuration",
+            "evidence": "SKILL.md#procedure"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Testing and review",
+      "name": "property-based-testing",
+      "purpose": "Generated inputs and important invariants where example tests are insufficient.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Backend and APIs",
+      "name": "pydantic",
+      "purpose": "Validation, serialization, schemas and model constraints.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "A Python environment with Pydantic and the model APIs used by the example",
+            "when": "When executing the model or validation examples.",
+            "evidence": "SKILL.md#basic-usage"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Machine learning",
+      "name": "pytorch-lightning",
+      "purpose": "Neural-network training workflows.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Choose for relevant Lightning/training work from the task and repository. Existing compute/resource authorization still controls execution, without duplicating it as a skill approval.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Python 3.10+, Lightning 2.6.6 and compatible PyTorch",
+            "when": "When running the guide's training examples.",
+            "evidence": "SKILL.md#L5; SKILL.md#installation"
+          },
+          {
+            "requirement": "Supported hardware for the selected accelerator or distributed strategy, plus applicable logger packages and credentials for network services",
+            "when": "Only when selecting CUDA, DDP, FSDP, DeepSpeed, or optional external logging.",
+            "evidence": "SKILL.md#L5; SKILL.md#L29"
+          }
+        ]
+      }
+    },
+    {
+      "category": "AI engineering",
+      "name": "rag-engineering",
+      "purpose": "Retrieval versus simpler alternatives, chunking, indexing, ranking, grounding, access control and measured evaluation.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Representative questions, a permitted corpus, source access rules and the current retrieval setup or available quality evidence",
+            "when": "When designing or repairing retrieval against actual source material.",
+            "evidence": "SKILL.md#inputs"
+          }
+        ]
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "recall",
+      "purpose": "Reconstruct your recent working context from your own chat history, live state, and the shared record (user reports, prior fixes, incidents), then hand back a tight current-state brief. Use for 'recall my work on X', 'catch me up', 'what have I been working on', 'where did I leave off', before start",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/recall"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Data",
+      "name": "redis-core",
+      "purpose": "Choose Redis data structures and key names, configure clients, monitor and secure Redis.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection for Redis work; one guide with connections, observability and security references.",
+      "routine_advertisement": false,
+      "aliases": [
+        "redis/agent-skills:skills/redis-core",
+        "redis/agent-skills:skills/redis-connections",
+        "redis/agent-skills:skills/redis-observability",
+        "redis/agent-skills:skills/redis-security"
+      ],
+      "task_vocabulary": [
+        "redis",
+        "data structure",
+        "key naming",
+        "hash vs json",
+        "sorted set",
+        "leaderboard",
+        "session store",
+        "counters",
+        "connection pool",
+        "pipelining",
+        "SCAN vs KEYS",
+        "SLOWLOG",
+        "MEMORY DOCTOR",
+        "hit ratio",
+        "ACL",
+        "TLS",
+        "requirepass",
+        "redis client timeouts"
+      ],
+      "examples": [
+        "Which Redis type should hold per-user session state?",
+        "Clean up our inconsistent Redis key names.",
+        "Model a leaderboard in Redis.",
+        "Review our redis-py client setup for pooling and timeouts.",
+        "Diagnose a Redis latency regression using SLOWLOG.",
+        "Create least-privilege ACL users for our Redis cache."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "A Redis client library such as redis-py, Jedis or Lettuce",
+            "when": "When applying the client examples.",
+            "evidence": "references/connections.md#when-to-apply"
+          },
+          {
+            "requirement": "Connection to a Redis instance with permission to run INFO, SLOWLOG and MEMORY commands",
+            "when": "When diagnosing a live instance.",
+            "evidence": "references/observability.md"
+          },
+          {
+            "requirement": "Administrative access to the Redis configuration or ACL",
+            "when": "When applying configuration or ACL changes.",
+            "evidence": "references/security.md"
+          }
+        ]
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "reflect",
+      "purpose": "Mine the active transcript for durable learnings and route each to a concrete edit on an existing skill. Use when the user says reflect.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/reflect"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "reframe",
+      "purpose": "Teach the expert words for what the operator is building, borrow words from neighboring fields that solved the same problem, then rewrite their description with them. Use for /reframe.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/reframe"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Architecture and cleanup",
+      "name": "repo-health",
+      "purpose": "Audit a repository's formatter, linter, type checker, tests, CI, pre-commit, secret scanning, dependency audit, comment clutter and copyable workarounds read-only, then raise the top three fixes once per repo.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "The user's core policy asks for a once-per-repo baseline nudge with the top three fixes and a decline note in AGENTS.md, and names this skill as the audit procedure.",
+      "routine_advertisement": true,
+      "aliases": [
+        "baseline-audit",
+        "repo-audit"
+      ],
+      "task_vocabulary": [
+        "repo health",
+        "baseline audit",
+        "missing linter",
+        "no CI",
+        "pre-commit",
+        "secret scanning",
+        "gitleaks",
+        "dependency audit",
+        "commented-out code",
+        "deprecated patterns",
+        "lint rule from correction"
+      ],
+      "examples": [
+        "Do a health check on this repo before we start the next feature.",
+        "What's missing from this project's tooling and CI?",
+        "Check this repo for leaked secrets and vulnerable dependencies, but don't change anything.",
+        "I keep telling you not to use requests here; make that a check."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Network access, or a cached OSV offline database",
+            "when": "Running dependency audits (pip-audit, npm audit, osv-scanner, uv audit) or Semgrep registry rules",
+            "evidence": "SKILL.md#procedure"
+          },
+          {
+            "requirement": "The scanners already installed or pinned in the project (gitleaks, semgrep, pip-audit, osv-scanner)",
+            "when": "Running the optional tool-based checks; otherwise the audit reports them as skipped",
+            "evidence": "SKILL.md#procedure"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Delivery and operations",
+      "name": "resource-closeout",
+      "purpose": "Track ownership of processes, servers, temporary data and worktrees; stop/remove or explicitly retain at closeout.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Improving the workflow",
+      "name": "routing-rubric",
+      "purpose": "Pick the model tier, effort and backup for a delegated task in T3 Code, decide when to work directly or escalate once, brief the worker and log the outcome.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "It encodes the user's own model-routing decisions and the evidence that checkability, not apparent difficulty, should drive routing, so delegation is consistent and auditable.",
+      "routine_advertisement": true,
+      "aliases": [
+        "model-routing",
+        "delegation-rubric"
+      ],
+      "task_vocabulary": [
+        "delegate",
+        "which model",
+        "route task",
+        "worker brief",
+        "escalate",
+        "effort level",
+        "reviewer model",
+        "orchestrator_capabilities",
+        "delegation log",
+        "usage limits"
+      ],
+      "examples": [
+        "Delegate the test fixes to a cheaper model and have someone else review the change.",
+        "Which model should implement this migration, and at what effort?",
+        "The worker's patch failed the tests; what now?",
+        "Write a brief for a subagent to summarize these logs."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "T3 Code orchestrator tools (orchestrator_capabilities, delegate_task, task_status)",
+            "when": "Resolving model IDs and delegating; outside T3 use the host's native delegation",
+            "evidence": "SKILL.md#procedure"
+          },
+          {
+            "requirement": "Access to the models named in the routing table on the user's selected accounts",
+            "when": "Delegating to a primary or backup tier; other routes need the user's choice",
+            "evidence": "SKILL.md#route-by-checkability-not-apparent-difficulty"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Backend and APIs",
+      "name": "ruff",
+      "purpose": "Lint and format Python with Ruff, scoping fixes to the code being edited.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection for Astral Python tooling; load only when the task touches that tool.",
+      "routine_advertisement": false,
+      "aliases": [
+        "astral-sh/agent-plugins:plugins/astral/skills/ruff"
+      ],
+      "task_vocabulary": [
+        "ruff",
+        "python linter",
+        "formatter",
+        "lint",
+        "isort",
+        "flake8",
+        "black",
+        "unsafe fixes"
+      ],
+      "examples": [
+        "Lint and format this Python module with ruff without touching unrelated files.",
+        "Migrate our flake8 and isort setup to ruff.",
+        "What does ruff rule E501 mean and how should I configure it?"
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "ruff available through uv run, uvx or a global install",
+            "when": "When linting or formatting.",
+            "evidence": "SKILL.md#how-to-invoke-ruff"
+          },
+          {
+            "requirement": "Network or a package index only when running via uvx",
+            "when": "When ruff is not a project dependency.",
+            "evidence": "SKILL.md#how-to-invoke-ruff"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Machine learning",
+      "name": "scikit-learn",
+      "purpose": "Classical machine learning workflows.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Choose for the actual classical-ML task/stack. Rarity is not a reason to require manual invocation; loading guidance does not launch an unrequested experiment.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Python 3.11+ and scikit-learn 1.9.1, with its NumPy, SciPy and joblib dependencies. The bundled scripts also use pandas and matplotlib",
+            "when": "When executing the examples or scripts.",
+            "evidence": "SKILL.md#L5; SKILL.md#installation"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Understanding work",
+      "name": "search-first",
+      "purpose": "Find existing implementations and primary documentation before choosing or building a solution.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Security",
+      "name": "secrets-management",
+      "purpose": "Keep credentials out of code, images, logs, prompts and agent output, set up gitleaks/TruffleHog scanning with baselines, choose where secrets live in Compose and Kubernetes, and run leak response with rotation first.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "The user's rule that agents never print credentials and the air-gapped deployments need a procedure that scans offline, redacts by default and puts revocation before history rewriting.",
+      "routine_advertisement": true,
+      "aliases": [
+        "secret-scanning",
+        "credential-hygiene"
+      ],
+      "task_vocabulary": [
+        "leaked secret",
+        "gitleaks",
+        "trufflehog",
+        "pre-commit secret scan",
+        "push protection",
+        ".env file",
+        "rotate credentials",
+        "Kubernetes secrets",
+        "sealed secrets",
+        "external secrets",
+        "docker build secret",
+        "copy credential to clipboard"
+      ],
+      "examples": [
+        "I think I committed an API key last week. What do we do?",
+        "Set up secret scanning for this repo, pre-commit and CI.",
+        "How should this Helm chart get its database password?",
+        "Give me the staging DB password from the cluster."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "gitleaks, TruffleHog or Trivy already installed or pinned in the project (installation is proposed to the user, not performed)",
+            "when": "Running the tool-based scans",
+            "evidence": "SKILL.md#scanning"
+          },
+          {
+            "requirement": "Network access to the credential provider's API",
+            "when": "Only if the user explicitly wants TruffleHog live verification; the default is --no-verification",
+            "evidence": "SKILL.md#scanning"
+          },
+          {
+            "requirement": "macOS pbcopy, or a writable /tmp",
+            "when": "Handing a credential value to the user without printing it",
+            "evidence": "SKILL.md#handling-credentials-as-an-agent"
+          },
+          {
+            "requirement": "jq, or another JSON filter already available locally",
+            "when": "Reducing TruffleHog JSON to metadata before it is written or printed",
+            "evidence": "SKILL.md#scanning"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Testing and review",
+      "name": "security-change-review",
+      "purpose": "Changed trust boundaries, identity/tenant isolation, secrets, injection, dependencies and agent-tool abuse.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Machine learning",
+      "name": "serving-llms-vllm",
+      "purpose": "Guidance for requested model-serving work; no local inference service is required for cloud coding subscriptions.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Choose when local/server model serving is requested or already part of the project. Do not add model hosting to a cloud coding-subscription task.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "vLLM and the model, accelerator, memory, and dependency versions required by the selected serving configuration",
+            "when": "When running the inference host.",
+            "evidence": "SKILL.md#L6; SKILL.md#quick-start; SKILL.md#hardware-requirements"
+          },
+          {
+            "requirement": "Locust for the sample load test or Docker for the containerized deployment path",
+            "when": "Only for the corresponding optional workflow.",
+            "evidence": "SKILL.md#L96; SKILL.md#L120"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Improving the workflow",
+      "name": "session-friction-review",
+      "purpose": "Learn from a correction or repeated failure at the right scope; update one canonical preference/check instead of stacking rules. Type-to-run only.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "sharpen",
+      "purpose": "Make a task deeper, not bigger, then rewrite the prompt. Use for /sharpen.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/sharpen"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "show-me-your-work",
+      "purpose": "Keep a reviewable decision trail for long-running or unattended work: a TSV log with one row per decision (what, why, evidence, result). Local by default; commit it when a reviewer needs the trail to trust the result. Use for /show-me-your-work, autonomous or multi-phase runs, or work a human review",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/show-me-your-work"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Understanding work",
+      "name": "skill-library",
+      "purpose": "Find the relevant local guide without reading the entire collection.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [
+        "catalogue",
+        "catalog",
+        "specialist guide"
+      ],
+      "examples": [
+        "Find a relevant installed guide for this task."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "The configured local catalogue and its selected package metadata",
+            "when": "When resolving a specialist and checking prerequisites.",
+            "evidence": "SKILL.md#inputs"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Data",
+      "name": "sqlite",
+      "purpose": "Guide correct SQLite configuration, transactions, schema migration, live backup and engine choice for services, tools and tests.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "SQLite defaults (foreign keys off, deferred transactions, rollback journal) and its limited ALTER TABLE cause locked-database errors, silent constraint gaps and corrupt backups that agents rarely anticipate.",
+      "routine_advertisement": false,
+      "aliases": [
+        "sqlite3"
+      ],
+      "task_vocabulary": [
+        "sqlite",
+        "database is locked",
+        "WAL mode",
+        "busy_timeout",
+        "PRAGMA foreign_keys",
+        "STRICT table",
+        "sqlite alter table",
+        "VACUUM INTO backup",
+        "sqlite3 autocommit",
+        "BEGIN IMMEDIATE"
+      ],
+      "examples": [
+        "Our FastAPI app using SQLite throws 'database is locked' under load",
+        "Change the type of a column in an SQLite table without losing data",
+        "Back up the production SQLite file while the service keeps running",
+        "Should this multi-tenant service stay on SQLite or move to Postgres?"
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Python 3.12 or later for the sqlite3 autocommit attribute used in the examples",
+            "when": "Applying the connection setup as written",
+            "evidence": "SKILL.md#transactions-in-python"
+          },
+          {
+            "requirement": "SQLite library version that supports the features used (STRICT 3.37.0, ALTER COLUMN 3.53.0)",
+            "when": "Using STRICT tables or ALTER COLUMN",
+            "evidence": "SKILL.md#verify"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Interaction and reporting",
+      "name": "stageshow",
+      "purpose": "Authored product illustrations/cursor demos for a requested media outcome; never substitute them for actual QA evidence.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Select the authoring tool for a requested illustrated demo or product walkthrough when its runtime is available. The user chooses the output, not the internal guide; authored media must never be represented as observed QA evidence.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Node.js 20.19+ and the package's development dependencies",
+            "when": "When running the preview playground.",
+            "evidence": "README.md#L8; package.json"
+          },
+          {
+            "requirement": "playwright-core and an installed Chrome browser, optionally configured with CHROME_PATH",
+            "when": "Only when filming with the packaged capture scripts.",
+            "evidence": "README.md#L46; package.json"
+          }
+        ]
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "statechart",
+      "purpose": "Check a TLA+ model with TLC or a Lean 4 proof and draw it as Mermaid. Report shortest bug paths for TLA+, and plain-English lemma graphs, proof trees, gaps, failing steps, native code, and custom axioms for Lean 4. Use for /statechart.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/statechart"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "swarm",
+      "purpose": "Fan out N parallel workers, drain them, and return one report. Use for /swarm, 'swarm this', or parallel coverage, races, gauntlets, and exploration.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/swarm"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "tdd",
+      "purpose": "Use only when the user explicitly asks for TDD, a failing test, or a regression test, OR when the bug has an obvious cheap local test target. Skip when the test path is unclear, expensive, integration-heavy, or not requested.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/tdd"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "teach",
+      "purpose": "Explain a body of work plainly so a person actually understands it. Runs the `how` and `why` skills and weaves what they find into one clear explanation. Use for 'teach me this', 'help me really understand X', 'explain this change or subsystem to me'.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/teach"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "technical-writing",
+      "purpose": "Layered technical-writing standard: Diátaxis structure, Google developer style sentences, STE instruction rules, Global English syntax. Use for /technical-writing or when writing or reviewing docs, RFCs, readmes, PR descriptions, or commit messages.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/technical-writing"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Testing and review",
+      "name": "test-strategy",
+      "purpose": "Choose useful unit/component/contract/integration/E2E/visual/property/load tests from the risk and current tooling.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "AI engineering",
+      "name": "text-to-sql-engineering",
+      "purpose": "Schema grounding, actual query correctness, database authorization, ambiguity, cost/latency and regression coverage.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "The authorized database schema, business definitions, caller identity and the intended least-privilege connection role",
+            "when": "When grounding or executing a query against the selected database.",
+            "evidence": "SKILL.md#inputs; SKILL.md#procedure"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Security",
+      "name": "threat-model",
+      "purpose": "Produce an evidence-anchored threat model of a repository or path, with trust boundaries, assets, attacker capabilities, ranked abuse paths, a Mermaid diagram and focus paths, after confirming key assumptions with the user.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "The user ships LLM services and on-prem or air-gapped government deployments, where a repository-specific threat model with explicit assumptions guides review better than a generic checklist.",
+      "routine_advertisement": false,
+      "aliases": [
+        "threat-modeling",
+        "abuse-path-analysis"
+      ],
+      "task_vocabulary": [
+        "threat model",
+        "trust boundaries",
+        "abuse paths",
+        "attack surface",
+        "data flow diagram",
+        "security architecture review",
+        "attacker model",
+        "risk ranking",
+        "air-gapped deployment",
+        "on-prem security"
+      ],
+      "examples": [
+        "Threat model this repository before the government pilot.",
+        "Enumerate abuse paths for the document ingestion service under services/ingest.",
+        "What are the main attack surfaces of our RAG agent deployed on-prem?"
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "The user available to answer 1 to 3 context questions",
+            "when": "Before the final report; without answers the report marks conclusions conditional",
+            "evidence": "SKILL.md#procedure"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Machine learning",
+      "name": "trace-to-training-data",
+      "purpose": "Prepare approved traces for training after repairing missing references and selection heuristics; preserve data authority.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Choose for requested conversion of approved traces after its missing references and selection heuristics are repaired. Data-use scope remains real; a manual skill menu adds no protection or capability.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Authorized traces with task, trace and run IDs, messages, verdict, and grader or review provenance, plus protected holdout IDs",
+            "when": "Before producing training rows. Rewards are optional under the documented quality rules.",
+            "evidence": "SKILL.md#L12; references/conversion-recipes.md"
+          },
+          {
+            "requirement": "Python 3 for the standalone conversion example",
+            "when": "Only if executing the bundled example.",
+            "evidence": "references/conversion_example.py"
+          }
+        ]
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "typescript-best-practices",
+      "purpose": "TypeScript best practices. Use when reading or editing any .ts or .tsx file.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/typescript-best-practices"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Frontend and UX",
+      "name": "ui-ux-pro-max",
+      "purpose": "Searchable design, chart, typography, UX and stack references; keep scripts and data intact. Type-to-run only.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Python 3 and the bundled local search data",
+            "when": "When running the local design lookup.",
+            "evidence": "SKILL.md#running-the-search-tool; scripts/search.py"
+          }
+        ]
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "unslop",
+      "purpose": "Cut AI tells from any writing.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/unslop"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Machine learning",
+      "name": "unsloth",
+      "purpose": "Guidance for supported fine-tuning work; runtime/data/compute remain task-scoped. Unrelated to Unslop UI.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Choose for relevant Unsloth fine-tuning work; keep it distinct from both UI cleanup packages. Training execution follows the existing authorized task and resources.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "An Unsloth release and dependency lock compatible with the checked accelerator, available memory, and licensed target model",
+            "when": "Before running the selected training workload.",
+            "evidence": "SKILL.md#L6"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Backend and APIs",
+      "name": "uv",
+      "purpose": "Manage Python projects, scripts, tools and environments with uv.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection for Astral Python tooling; load only when the task touches that tool.",
+      "routine_advertisement": false,
+      "aliases": [
+        "astral-sh/agent-plugins:plugins/astral/skills/uv"
+      ],
+      "task_vocabulary": [
+        "uv",
+        "python package manager",
+        "uv.lock",
+        "uv run",
+        "uvx",
+        "virtualenv",
+        "pip migration",
+        "python version"
+      ],
+      "examples": [
+        "Add requests to this uv project and sync the lockfile.",
+        "Replace our pip and venv workflow with uv.",
+        "Run this script with an extra dependency using uv run --with."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "uv installed",
+            "when": "When running any uv command.",
+            "evidence": "SKILL.md"
+          },
+          {
+            "requirement": "A package index or mirror for add, sync and uvx",
+            "when": "When resolving or installing dependencies; uvx runs PyPI tools by name.",
+            "evidence": "SKILL.md#tools"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Frontend and UX",
+      "name": "vercel-composition-patterns",
+      "purpose": "Reusable component APIs, variants, shared state and composition.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "React 19 or later",
+            "when": "Only when applying the React 19 API guidance.",
+            "evidence": "SKILL.md#L65"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Frontend and UX",
+      "name": "vercel-react-best-practices",
+      "purpose": "React data-flow, rendering, bundle and performance guidance.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Frontend and UX",
+      "name": "vercel-react-view-transitions",
+      "purpose": "Compatible React/Next transition implementation and maintenance; adoption follows the approved change scope.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Choose when implementing requested transitions or maintaining existing compatible transitions. Preserve framework prerequisites and do not adopt a new architecture merely because the guide is available.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "A Next.js App Router runtime with its bundled React implementation, or React and React DOM 19.3+ without Next.js",
+            "when": "When using the React ViewTransition APIs.",
+            "evidence": "SKILL.md#L45"
+          },
+          {
+            "requirement": "Chromium 125+, Firefox 144+, or Safari 18.2+",
+            "when": "When verifying animated behavior on a supported browser. Unsupported browsers skip the animation.",
+            "evidence": "SKILL.md#L47"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Interaction and reporting",
+      "name": "watch",
+      "purpose": "Timestamped local recording inspection, optional OCR/transcription, and reusable local index.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "The bundled Watch 1.4.3 wheel, Python 3 with uv or an isolated Python 3.11+ pip environment, and FFmpeg and ffprobe for local media",
+            "when": "When executing the applicable recording workflow.",
+            "evidence": "SKILL.md#L6; watch.py; engine/watch_skill-1.4.3-py3-none-any.whl"
+          },
+          {
+            "requirement": "The OCR or Whisper extra and appropriate model assets",
+            "when": "Only for OCR or speech transcription respectively.",
+            "evidence": "SKILL.md#L11"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Frontend and UX",
+      "name": "web-design-guidelines",
+      "purpose": "Focused UI code review against interface conventions.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
+      "routine_advertisement": true,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "The selected UI files and the bundled guideline snapshot",
+            "when": "When performing a guideline review. The ordinary review uses the local reference.",
+            "evidence": "SKILL.md#how-it-works; references/command.md"
+          },
+          {
+            "requirement": "GitHub access through gh, curl and shasum",
+            "when": "Only for an explicit refresh of the upstream guideline snapshot.",
+            "evidence": "SKILL.md#updating-the-guidelines"
+          }
+        ]
+      }
+    },
+    {
+      "category": "pstack",
+      "name": "why",
+      "purpose": "Use for 'why does X work this way', 'why we picked Y', design rationale, regressions, postmortems, or data-backed thresholds. Returns a cited read on decisions and tradeoffs. Use how for runtime behavior.",
+      "routing_policy": "automatic_on_demand",
+      "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
+      "routine_advertisement": false,
+      "aliases": [
+        "cursor/plugins:pstack/skills/why"
+      ],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "unreviewed",
+        "items": []
+      }
+    }
+  ],
+  "intent_selected_modes": [
+    {
+      "category": "Interaction and reporting",
+      "name": "change-walkthrough",
+      "purpose": "Walk the user through one code change or user flow: trace one action through the changed code, explain the key functions and one failure case, and check understanding without blocking the task. Type-to-run only.",
+      "routing_policy": "intent_selected_mode",
+      "rationale": "The guide is for an explicit request to explain or learn a change; ordinary implementation must not turn into a lesson. It explains work and grants no edit or review scope.",
+      "routine_advertisement": false,
+      "aliases": [
+        "code-walkthrough",
+        "explain-this-change"
+      ],
+      "task_vocabulary": [
+        "walk me through",
+        "explain this change",
+        "how does this work",
+        "code walkthrough",
+        "understand the diff",
+        "review this change",
+        "user flow"
+      ],
+      "examples": [
+        "Walk me through what this PR changes.",
+        "Explain how the login flow works after your change.",
+        "Help me understand this diff well enough to review it."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Broader assessments",
+      "name": "devex-review",
+      "purpose": "Requested cold-setup/developer-experience/agent-readiness audit. Type-to-run only.",
+      "routing_policy": "intent_selected_mode",
+      "rationale": "Use for a requested broader cold-setup, developer-experience or agent-readiness audit. Routine clone orientation should not silently become this larger assessment.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "An authorized disposable checkout and the actual environment for the selected onboarding journey",
+            "when": "When exercising the developer path.",
+            "evidence": "SKILL.md#L6"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Broader assessments",
+      "name": "egm-review",
+      "purpose": "Consequential design-document critique, not another mandatory reviewer per patch. Type-to-run only.",
+      "routing_policy": "intent_selected_mode",
+      "rationale": "Use when the task calls for consequential design-document critique. The natural-language review request is sufficient; do not append a second specialist review to every small patch.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Python 3, the bundled plugin ZIP, and the current provider's supported fresh-context delegation",
+            "when": "When running the independent review and loading its personas or standards.",
+            "evidence": "SKILL.md#L8; unpack.py; plugin.zip"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Deliberate design modes",
+      "name": "floorplan",
+      "purpose": "Interactive architecture mapping for a requested broader analysis. Type-to-run only.",
+      "routing_policy": "intent_selected_mode",
+      "rationale": "A request for broader interactive architecture mapping supplies the additional analysis scope. Ordinary repository orientation remains bounded and does not automatically expand into a full map.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Node.js 18+ and read access to the selected codebase, with a browser for the interactive map",
+            "when": "When building or opening the local map.",
+            "evidence": "SKILL.md#L116; upstream package.json; scripts/build.mjs; scripts/open.mjs"
+          },
+          {
+            "requirement": "An already authorized Claude Code or Codex CLI with its sign-in and permitted network access",
+            "when": "Only for the optional source-aware Ask workflow.",
+            "evidence": "SKILL.md#L123; SKILL.md#L133"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Broader assessments",
+      "name": "improve",
+      "purpose": "shadcn's read-only codebase advisor and roadmap mode; not a visual-design skill. Type-to-run only.",
+      "routing_policy": "intent_selected_mode",
+      "rationale": "Choose for a requested read-only codebase assessment/roadmap. Preserve that output contract without forcing normal authorized implementation into an advisory-only session.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [],
+      "examples": [],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Broader assessments",
+      "name": "slo-architect",
+      "purpose": "Requested SLI/SLO/error-budget design; apply the named repairs in repair-spec.md §1 while preserving the verified burn-rate mathematics and present references.",
+      "routing_policy": "intent_selected_mode",
+      "rationale": "Use for requested SLI/SLO/error-budget design after its known content repairs. Formal reliability objectives are a deliberate design scope, not an extra menu choice after the user has already requested them.",
+      "routine_advertisement": false,
+      "aliases": [],
+      "task_vocabulary": [
+        "SLI",
+        "SLO",
+        "error budget",
+        "burn rate"
+      ],
+      "examples": [
+        "Design SLOs and error budgets for this service."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Python 3 for the bundled calculators and supplied SLI, target and reporting-window data",
+            "when": "When running the local SLO scripts.",
+            "evidence": "SKILL.md#L6; scripts/slo_review.py"
+          },
+          {
+            "requirement": "Actual recording rules and a matching bad-event ratio metric",
+            "when": "Before applying the alert templates to a monitoring environment.",
+            "evidence": "SKILL.md; references/slo_principles.md"
+          }
+        ]
+      }
+    },
+    {
+      "category": "Deliberate design modes",
+      "name": "unslop-ui",
+      "purpose": "Scoped UI copy/decor/chart cleanup; --surface is a separate deliberate visual-taste choice.",
+      "routing_policy": "intent_selected_mode",
+      "rationale": "A request to simplify UI copy, decoration or chart clutter supplies the editorial intent. The optional --surface pass requires that visual restyling already be in scope; no separate package-name choice is needed.",
+      "routine_advertisement": true,
+      "aliases": [
+        "felipebasurto/unslop-ui"
+      ],
+      "task_vocabulary": [
+        "UI copy",
+        "decoration",
+        "chart cleanup"
+      ],
+      "examples": [
+        "Clean up this interface's generic copy and decoration."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": []
+      }
+    },
+    {
+      "category": "Media and native modes",
+      "name": "next-instant-navigation",
+      "purpose": "Deliberate Next.js 16.3+ instant-navigation work in four stages: adopt Cache Components, optimize the static shell, adopt Partial Prefetching, optimize prefetching. Type-to-run only.",
+      "routing_policy": "intent_selected_mode",
+      "rationale": "Adopting these features and their regression rigs is a real scope and architecture decision, so the user chooses it. The four former skills (next-cache-components-adoption, next-cache-components-optimizer, next-partial-prefetching-adoption, next-partial-prefetching-optimizer) are references of this one.",
+      "routine_advertisement": false,
+      "aliases": [
+        "next-cache-components-adoption",
+        "next-cache-components-optimizer",
+        "next-partial-prefetching-adoption",
+        "next-partial-prefetching-optimizer"
+      ],
+      "task_vocabulary": [
+        "Cache Components",
+        "cacheComponents",
+        "Partial Prefetching",
+        "instant navigation",
+        "static shell",
+        "blocking route",
+        "Suspense boundary",
+        "instant() test"
+      ],
+      "examples": [
+        "Turn on Cache Components in this Next.js app and fix the blocking routes.",
+        "Make navigation to the document page instant and add an instant() regression test."
+      ],
+      "declared_prerequisites": {
+        "review_status": "reviewed",
+        "items": [
+          {
+            "requirement": "Next.js 16.3+ with an App Router project, a bootable app, and the browser and required app environment for verifying real routes",
+            "when": "Before validating Cache Components adoption.",
+            "evidence": "references/cache-components-adoption: SKILL.md#requires"
+          },
+          {
+            "requirement": "Turbopack and next-dev-loop",
+            "when": "Only for browser and development-overlay checks. The guide provides a build-only fallback.",
+            "evidence": "references/cache-components-adoption: SKILL.md#L89"
+          },
+          {
+            "requirement": "Next.js 16.3+ with Cache Components enabled and a production-capable app build",
+            "when": "Before optimizing routes under Cache Components.",
+            "evidence": "references/cache-components-optimizer: SKILL.md#L145"
+          },
+          {
+            "requirement": "A matching @next/playwright release, @playwright/test and the Next.js production testing API flag",
+            "when": "For the production instant-navigation regression test.",
+            "evidence": "references/cache-components-optimizer: SKILL.md#L46; SKILL.md#L150"
+          },
+          {
+            "requirement": "Next.js 16.3+ with Cache Components enabled, a buildable production app, and a browser or the matching production Playwright suite",
+            "when": "For preservation and the production demonstration.",
+            "evidence": "references/partial-prefetching-adoption: SKILL.md#requires"
+          },
+          {
+            "requirement": "Turbopack and next-dev-loop",
+            "when": "Only for development insights or the post-flag URL-data sweep.",
+            "evidence": "references/partial-prefetching-adoption: SKILL.md#L31"
+          },
+          {
+            "requirement": "Next.js 16.3+ with Cache Components and Partial Prefetching already adopted",
+            "when": "Before the optimization workflow.",
+            "evidence": "references/partial-prefetching-optimizer: SKILL.md#L8"
+          },
+          {
+            "requirement": "A production browser workflow and the project's production instant() test rig",
+            "when": "When verifying the selected before-click behavior and regression test.",
+            "evidence": "references/partial-prefetching-optimizer: SKILL.md#L15; SKILL.md#L55"
+          }
+        ]
+      }
+    }
+  ],
+  "manual_only": []
+}

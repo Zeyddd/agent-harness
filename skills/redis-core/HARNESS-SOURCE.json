@@ -1,0 +1,22 @@
+{
+  "id": "redis-core",
+  "source": {
+    "kind": "pinned_upstream",
+    "repository": "https://github.com/redis/agent-skills",
+    "revision": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+    "entrypoint": "skills/redis-core/SKILL.md",
+    "entrypoint_blob_sha": "a62be86377ad672f5f9f2301a492cc4ee726d3cc",
+    "package_tree_sha": "daeb3ccb146628c35a53775a43163440c3fa55dd"
+  },
+  "adaptations": [
+    "upstream/repairs/redis-core.patch",
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [
+    "LICENSE"
+  ],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": []
+}

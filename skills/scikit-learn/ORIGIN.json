@@ -1,0 +1,20 @@
+{
+  "id": 46,
+  "repo": "K-Dense-AI/scientific-agent-skills",
+  "revision": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+  "paths": [
+    "skills/scikit-learn/SKILL.md",
+    "skills/scikit-learn/references/common_workflows.md",
+    "skills/scikit-learn/references/core_capabilities.md",
+    "skills/scikit-learn/references/model_evaluation.md",
+    "skills/scikit-learn/references/pipelines_and_composition.md",
+    "skills/scikit-learn/references/preprocessing.md",
+    "skills/scikit-learn/references/quick_reference.md",
+    "skills/scikit-learn/references/supervised_learning.md",
+    "skills/scikit-learn/references/unsupervised_learning.md",
+    "skills/scikit-learn/scripts/classification_pipeline.py",
+    "skills/scikit-learn/scripts/clustering_analysis.py",
+    "LICENSE.md"
+  ],
+  "notes": "Pinned upstream skill including references and assets. Host tool permissions remain in the provider configuration; the upstream allowed-tools header was omitted."
+}

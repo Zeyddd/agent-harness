@@ -1,0 +1,20 @@
+{
+  "id": 46,
+  "repo": "K-Dense-AI/scientific-agent-skills",
+  "revision": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+  "paths": [
+    "skills/pytorch-lightning/SKILL.md",
+    "skills/pytorch-lightning/references/best_practices.md",
+    "skills/pytorch-lightning/references/callbacks.md",
+    "skills/pytorch-lightning/references/data_module.md",
+    "skills/pytorch-lightning/references/distributed_training.md",
+    "skills/pytorch-lightning/references/lightning_module.md",
+    "skills/pytorch-lightning/references/logging.md",
+    "skills/pytorch-lightning/references/trainer.md",
+    "skills/pytorch-lightning/scripts/quick_trainer_setup.py",
+    "skills/pytorch-lightning/scripts/template_datamodule.py",
+    "skills/pytorch-lightning/scripts/template_lightning_module.py",
+    "LICENSE.md"
+  ],
+  "notes": "Pinned upstream skill including references and assets. Host tool permissions remain in the provider configuration; the upstream allowed-tools header was omitted."
+}

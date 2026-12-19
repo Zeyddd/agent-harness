@@ -1,0 +1,17 @@
+{
+  "id": "bug-triage",
+  "source": {
+    "kind": "preserved_local_payload",
+    "entrypoint": "SKILL.md",
+    "content_sha256": "34d52bfdf81b42daa6840cd0b61b418de6fdd5597a49ecd39e92d73ddfc863a3"
+  },
+  "adaptations": [
+    "Verified canonical provider-facing name"
+  ],
+  "companion_paths": [],
+  "license_and_notice_paths": [
+    "LICENSE"
+  ],
+  "recovered_assets": [],
+  "captured_omissions": []
+}
