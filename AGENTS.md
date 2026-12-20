@@ -54,7 +54,7 @@ From this checkout, following [Enroll a host](OPERATING.md#enroll-a-host) and [P
 
 1. Install the installer's parser into the state folder: `python3 -m pip install --target "<state>/installer-deps" -r adapters/requirements-jsonc.txt`. `harness.py` finds it by itself.
 2. Host settings: run `python3 scripts/bootstrap_bindings.py` with a `--native` option for each chosen tool (`claude`, `codex`, `antigravity`) without `--write`, check the paths, then add `--write`. If `bindings.json` already exists, merge only the observed changes. Add the T3 options once T3 is running and signed in ([T3 bindings](OPERATING.md#t3-bindings)). Optionally set `merge_guard` as in [Guard pushes and merges](OPERATING.md#guard-pushes-and-merges). Set `git_config` to the user-level git config (on Windows, `%USERPROFILE%\.gitconfig`); the git hook needs git 2.54 or newer, and with older git only the command guard hooks and tool rules install.
-3. `python3 scripts/harness.py install --checkout "$PWD"` to preview. Read the plan and its `notes`. Apply with `--apply` while no agent session on this machine is mid-task. To update later: `git pull --ff-only`, then `harness.py install --apply` (local commits are kept).
+3. `python3 scripts/harness.py install --checkout "$PWD"` to preview. Read the plan and its `notes`. Apply with `--apply` while no agent session on this machine is mid-task. To update later: `git pull --ff-only && python3 scripts/harness.py install --apply` from the checkout (local commits are kept; if the pull fails on divergent commits, rebase or merge them first, then retry).
 
 ### 6. Set up Git accounts (optional)
 

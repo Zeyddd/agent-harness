@@ -98,6 +98,17 @@ def binding_config(state: Path) -> dict:
     return with_defaults(config)
 
 
+def running_checkout(requested: Path | None, installation: dict) -> Path:
+    recorded = installation.get("checkout")
+    if not (ROOT / ".git").exists():
+        hint = f" Run {Path(recorded) / 'scripts' / 'harness.py'} instead." if recorded else " Run scripts/harness.py from a git checkout."
+        raise Conflict(f"{ROOT / 'scripts' / 'harness.py'} is an installed release copy, not a git checkout.{hint}")
+    if requested is not None and Path(requested).expanduser().resolve() != ROOT:
+        raise Conflict(f"--checkout names {Path(requested).expanduser().resolve()}, but this script runs from {ROOT}. "
+                       f"Run {Path(requested).expanduser().resolve() / 'scripts' / 'harness.py'} instead.")
+    return ROOT
+
+
 def apply_revision(state: Path, args: argparse.Namespace) -> None:
     from adapters.bindings import plan
 
@@ -109,7 +120,7 @@ def apply_revision(state: Path, args: argparse.Namespace) -> None:
             if recover(state):
                 print("Recovered an interrupted installation.")
         installation = load_json(state / "installation.json", {})
-        checkout = Path(args.checkout or installation.get("checkout") or ROOT).expanduser().resolve()
+        checkout = running_checkout(args.checkout, installation)
         revision = head_commit(checkout)
         config = binding_config(state)
         if not config.get("routes"):
@@ -219,7 +230,7 @@ def behind_note(installation: dict) -> str | None:
     noun = "commit" if count == 1 else "commits"
     return (
         f"installed {revision[:7]}, main {head}: {count} {noun} behind{stale}; "
-        f"run git pull --ff-only in {checkout}, then harness.py install --apply"
+        f"run git pull --ff-only in {checkout}, then python3 {Path(checkout) / 'scripts' / 'harness.py'} install --apply"
     )
 
 
