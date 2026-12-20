@@ -173,22 +173,43 @@ def _package_files(source: Path, target: Path, route: str) -> list[Mutation]:
     return files
 
 
+def _is_link(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
+
+
+def _is_owned_copy_dir(target: Path, previous: dict[str, dict[str, Any]]) -> bool:
+    if _is_link(target) or not target.is_dir():
+        return False
+    skill_md = previous.get(str(target / "SKILL.md"))
+    if skill_md is None or "claims" in skill_md or skill_md.get("before", {}).get("kind") != "missing":
+        return False
+    files: list[Path] = []
+    for entry in target.rglob("*"):
+        if entry.is_dir() and not _is_link(entry):
+            continue
+        owned = previous.get(str(entry))
+        if owned is None or "claims" in owned or owned.get("before", {}).get("kind") != "missing":
+            return False
+        files.append(entry)
+    return bool(files)
+
+
 def _check_copy_ownership(target: Path, previous: dict[str, dict[str, Any]]) -> None:
-    if not target.exists() and not target.is_symlink():
+    if not target.exists() and not _is_link(target):
         return
     tracked = str(target / "SKILL.md") in previous
-    if target.is_symlink() or not target.is_dir() or (
-        not tracked and any(entry.is_symlink() or not entry.is_dir() for entry in target.rglob("*"))
+    if _is_link(target) or not target.is_dir() or (
+        not tracked and any(_is_link(entry) or not entry.is_dir() for entry in target.rglob("*"))
     ):
         raise BindingError(f"existing discovery package has no matching copy-ownership record at {target}")
 
 
 def _check_link_ownership(target: Path, previous: dict[str, dict[str, Any]]) -> None:
-    if target.is_symlink():
+    if _is_link(target):
         record = previous.get(str(target), {})
         if record.get("current", {}).get("kind") != "link":
             raise BindingError(f"existing discovery link has no matching ownership record at {target}")
-    elif target.exists():
+    elif target.exists() and not _is_owned_copy_dir(target, previous):
         raise BindingError(f"existing discovery entry is not an owned link at {target}")
 
 
@@ -198,7 +219,7 @@ def _discovery(revision: Path, live: Path, route: dict[str, Any], previous: dict
         return []
     route_id = route["id"]
     directory = _absolute(route["skills"], f"{route_id} skill root")
-    method = route.get("skill_delivery", "copy" if os.name == "nt" else "link")
+    method = route.get("skill_delivery", "link")
     if method not in ("copy", "link"):
         raise BindingError(f"{route_id} has an unrecognized skill delivery method")
     result = []
@@ -243,7 +264,7 @@ def _antigravity_guard(
         claims.value(keys, hook, required=True)
         return [claims.finish(route_id)]
     plugin = path.parent
-    if plugin.is_symlink() or (plugin.exists() and not plugin.is_dir()) or plugin.resolve() != plugin:
+    if _is_link(plugin) or (plugin.exists() and not plugin.is_dir()) or plugin.resolve() != plugin:
         raise BindingError(f"{route_id}: the guard plugin directory {plugin} is a symlink or redirected; "
                            "use the real directory Antigravity loads")
     preferences = plugin.parent.parent / "config.json"
@@ -1352,7 +1373,7 @@ def _t3_settings(
 
 def _owned_file(path: Path, routes: tuple[str, ...], content: str, previous: dict[str, dict[str, Any]],
                 *, mode: int) -> Mutation:
-    if (path.exists() or path.is_symlink()) and str(path) not in previous:
+    if (path.exists() or _is_link(path)) and str(path) not in previous:
         raise BindingError(f"{path} already exists but the harness did not create it; move it aside first")
     return Mutation(path, routes, content=content.encode("utf-8"), mode=mode)
 
@@ -1526,9 +1547,10 @@ def plan(
                 raise BindingError(f"routes disagree about their shared binding at {mutation.path}")
             merged[mutation.path] = mutation
     if release is not None:
-        if (live.exists() or live.is_symlink()) and str(live) not in previous:
+        if (live.exists() or _is_link(live)) and str(live) not in previous:
             raise BindingError(f"{live} already exists but the harness did not create it; move it aside first")
-        merged[live] = Mutation(live, tuple(sorted(ids)), link=release)
+        # Place the active link first so Windows directory junctions into it see existing targets.
+        merged = {live: Mutation(live, tuple(sorted(ids)), link=release), **merged}
     for location, record in previous.items():
         path = Path(location)
         if "claims" not in record or path in merged:

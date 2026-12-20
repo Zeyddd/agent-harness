@@ -23,7 +23,7 @@ Give the user one list and get one answer:
 - which tools to set up (Claude Code, Codex, Antigravity CLI, T3 Code; one or more), and which models they have for each role in `config/roles.json` (offer to update their copy; if they skip it, helpers use the session's model), and, if T3 is chosen, which model new T3 chats start with (pass it with `--t3-model`; if they skip it, T3 keeps its own default);
 - each missing prerequisite or chosen tool you will install, and from which official source (table below);
 - each old harness item you propose to delete, with its path and size;
-- on Windows, whether Developer Mode is on (Settings › System › For developers). The installer creates links, which needs it. If it is off, ask the user to turn it on; do not change it yourself.
+- on Windows, the installer uses directory junctions for skills and releases, so Developer Mode is not required.
 
 Install and delete only what the answer approves.
 
