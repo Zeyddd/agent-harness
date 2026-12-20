@@ -1,6 +1,6 @@
 # How the installer owns settings in other apps' files
 
-The installer writes into files that other programs also edit: Claude Code's `settings.json`, T3's `settings.json`, Antigravity's `hooks.json`, Codex's `config.toml`, and the instruction files (`CLAUDE.md`, `AGENTS.md`, T3 instruction files). For these **shared files** it owns only the individual values, array items and marked blocks it wrote, and it records exactly those. It never rewrites anything else in a shared file and keeps no whole-file snapshots of them.
+The installer writes into files that other programs also edit: Claude Code's `settings.json`, T3's `settings.json`, Antigravity's `hooks.json`, Codex's `config.toml`, and the instruction files (`CLAUDE.md`, `AGENTS.md`, T3 instruction files). For these **shared files** it owns only the individual values, array items and marked blocks it wrote, and it records exactly those as its ownership claims. It never rewrites anything else in a shared file. The rollback record `previous.changes` in `installation.json` is the one place a changed shared file's whole before and current contents are kept, so `restore` can undo the last install; the next install replaces it.
 
 Files the harness creates for itself (skills, its release folder, the T3 Antigravity guard plugin) are still owned whole, as before.
 
@@ -33,7 +33,7 @@ In `installation.json`, a shared file's entry under `owned` is:
 - Keys of `values` and `items` are `json.dumps(list_of_path_keys)`.
 - `blocks` maps the `BEGIN` marker line to the exact body text between the markers.
 - `released` lists claims the user took over (see below): values by their key as above, single array items as `item:<path key>:<json.dumps(item, sort_keys=True)>`, blocks as `block:<BEGIN marker>`.
-- There are no `before` or `current` snapshots for shared files.
+- Claims hold no `before` or `current` snapshots. Whole-file snapshots of shared files exist only in the rollback record `previous.changes`, which covers the most recent install.
 
 ## Rules on every install
 

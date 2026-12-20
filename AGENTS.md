@@ -78,5 +78,5 @@ Finish with a short report: what was installed, removed and configured, the chec
 ## Changing the harness
 
 - Commit before installing; the installer only uses committed content. Push to GitHub before updating other machines.
-- Tests: install the parser once (`python3 -m pip install -r adapters/requirements-jsonc.txt`, or put `<state>/installer-deps` on `PYTHONPATH`), then `python3 -m unittest discover -s tests` from the repo root.
+- Tests: install the parser once (`python3 -m pip install -r adapters/requirements-jsonc.txt`, or put `<state>/installer-deps` on `PYTHONPATH`), then `python3 -m unittest discover -s tests` and `python3 -m unittest adapters.test_bindings` from the repo root.
 - Never switch branches in a shared checkout; use `git worktree add`.

@@ -95,7 +95,7 @@ python3 scripts/harness.py restore          # preview
 python3 scripts/harness.py restore --apply
 ```
 
-`restore` rolls back the most recent install only ([scripts/transactions.py](scripts/transactions.py)). To remove everything: run `restore --apply`, delete the marked blocks from each tool's instructions file and the git config, remove the harness entries from each tool's settings, delete the links in each skills folder, then delete the harness state folder (`~/Library/Application Support/agent-harness` on macOS, `~/.local/state/agent-harness` on Linux, `%LOCALAPPDATA%\agent-harness` on Windows). Its `installation.json` records every file and value the harness owns.
+`restore` rolls back the most recent install only ([scripts/transactions.py](scripts/transactions.py)). To remove everything: run `restore --apply`, delete the marked blocks from each tool's instructions file and the git config, remove the harness entries from each tool's settings, delete the harness-installed skills from each tool's skills folder (links on macOS and Linux; on Windows they are copied folders, so check each against `installation.json` first), then delete the harness state folder last, because `installation.json` there is the list of what the harness owns (`~/Library/Application Support/agent-harness` on macOS, `~/.local/state/agent-harness` on Linux, `%LOCALAPPDATA%\agent-harness` on Windows). 
 
 ## Make it yours
 
@@ -151,14 +151,14 @@ python3 scripts/harness.py skills show backend-engineering
 Example for Claude Code only. Install the settings-file parser once, write the bindings, preview, then apply.
 
 ```sh
-python3 -m pip install --target "$HOME/Library/Application Support/agent-harness/installer-deps" -r adapters/requirements-jsonc.txt
+python3 -m pip install --upgrade --target "$HOME/Library/Application Support/agent-harness/installer-deps" -r adapters/requirements-jsonc.txt
 python3 scripts/bootstrap_bindings.py --native claude          # prints the bindings
 python3 scripts/bootstrap_bindings.py --native claude --write  # saves them
 python3 scripts/harness.py install --checkout "$PWD"           # preview
 python3 scripts/harness.py install --checkout "$PWD" --apply
 ```
 
-On Linux the state folder is `~/.local/state/agent-harness`. Add `--native codex` or `--native antigravity` for those tools. T3 setup is in [OPERATING.md](OPERATING.md#t3-bindings). Bootstrap sets no model defaults in any tool; pass `--t3-model INSTANCE MODEL` to choose the one T3 starts new chats with.
+On Linux the state folder is `~/.local/state/agent-harness`, so use that path in place of `$HOME/Library/Application Support/agent-harness` in the first command. On Windows it is `%LOCALAPPDATA%\agent-harness`. Add `--native codex` or `--native antigravity` for those tools. T3 setup is in [OPERATING.md](OPERATING.md#t3-bindings). Bootstrap sets no model defaults in any tool; pass `--t3-model INSTANCE MODEL` to choose the one T3 starts new chats with.
 
 ## Update
 

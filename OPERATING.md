@@ -96,7 +96,7 @@ case "$(uname -s)" in
   Darwin) HARNESS_STATE="$HOME/Library/Application Support/agent-harness" ;;
   Linux) HARNESS_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/agent-harness" ;;
 esac
-python3 -m pip install --target "$HARNESS_STATE/installer-deps" -r adapters/requirements-jsonc.txt
+python3 -m pip install --upgrade --target "$HARNESS_STATE/installer-deps" -r adapters/requirements-jsonc.txt
 
 python3 scripts/harness.py install --checkout "$PWD"
 python3 scripts/harness.py install --checkout "$PWD" --apply
@@ -238,9 +238,10 @@ Run the update on each named host, through its native shell or SSH, with `APPROV
 ```sh
 python3 scripts/harness.py update "$APPROVED_COMMIT"
 python3 scripts/harness.py update "$APPROVED_COMMIT" --apply
-python3 scripts/harness.py restore
-python3 scripts/harness.py restore --apply
+python3 scripts/harness.py verify
 ```
+
+If something broke after an update, undo it with `python3 scripts/harness.py restore` (preview), then `python3 scripts/harness.py restore --apply`. Run these only when you want to roll back; they reverse the update you just applied.
 
 - Run from the matching harness revision when it changes the adapter code. `--checkout` can point at the canonical Git checkout when you run a separately staged installer script. Keep the pinned parser path available if the change touches existing JSON or JSONC.
 - Updates fetch on request and stage committed content apart from live provider files. Apply waits for affected task boundaries. A diverging local edit is kept and its path reported. `restore` checks for intervening changes. The journal recovers interrupted updates, stopping on a local edit to a target file.

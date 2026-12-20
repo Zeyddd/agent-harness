@@ -141,7 +141,7 @@ def apply_revision(state: Path, args: argparse.Namespace, update: bool) -> None:
                 "affected_routes": sorted(affected),
                 "planned_paths": list(changes),
                 "notes": notes,
-                "applied": bool(args.apply and routes),
+                "apply_requested": bool(args.apply and routes),
             }, indent=2))
             if not args.apply or not routes:
                 return
@@ -159,6 +159,7 @@ def apply_revision(state: Path, args: argparse.Namespace, update: bool) -> None:
             )
             commit(state, changes, result)
             prune_releases(state, result)
+            print(json.dumps({"revision": revision, "applied": True}))
             print("Refresh affected provider sessions at a quiet boundary; preserve their conversations.")
 
 

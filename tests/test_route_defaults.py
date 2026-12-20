@@ -1,3 +1,5 @@
+import contextlib
+import io
 import argparse
 import sys
 import tempfile
@@ -70,6 +72,14 @@ class BootstrapTests(unittest.TestCase):
             chosen = bootstrap_bindings.build(argparse.Namespace(
                 **{**vars(self.t3_args(home)), "t3_model": ["codex", "m1"]}))["routes"][0]
             self.assertEqual({"instanceId": "codex", "model": "m1"}, chosen["t3_model_selection"])
+
+    def test_t3_model_without_t3_settings_is_refused(self):
+        with patch.object(sys, "argv", ["bootstrap_bindings.py", "--native", "claude", "--t3-model", "codex", "m1"]), \
+                contextlib.redirect_stderr(io.StringIO()) as error:
+            with self.assertRaises(SystemExit) as raised:
+                bootstrap_bindings.arguments()
+        self.assertNotEqual(raised.exception.code, 0)
+        self.assertIn("--t3-model requires --t3-settings", error.getvalue())
 
     def test_bootstrap_records_the_settings_files_the_defaults_need(self):
         with tempfile.TemporaryDirectory() as directory:

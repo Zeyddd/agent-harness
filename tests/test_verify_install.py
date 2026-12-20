@@ -106,6 +106,29 @@ class VerifyInstall(unittest.TestCase):
         self.settings.unlink()
         self.assertEqual(self.run_check()[0], 1)
 
+    def test_a_record_with_no_root_reports_nothing_installed(self):
+        (self.state / "installation.json").write_text(json.dumps({"root": None, "revision": None, "owned": {}}))
+        code, output = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("No installation is recorded", output)
+
+    def test_a_deleted_file_with_only_released_claims_passes(self):
+        self.rules.unlink()
+        self.record["owned"][str(self.rules)]["claims"] = {
+            "values": {}, "items": {}, "blocks": {}, "released": ["block:<!-- BEGIN x -->"]}
+        (self.state / "installation.json").write_text(json.dumps(self.record))
+        self.assertEqual(self.run_check()[0], 0)
+
+    def test_an_invalid_codex_config_fails_even_when_the_managed_block_is_intact(self):
+        config = self.rules.parent / "config.toml"
+        config.write_text("# BEGIN x\na = 1\n# END x\nbroken = = 2\n")
+        self.record["owned"][str(config)] = {"routes": ["r"], "format": "text", "claims": {
+            "values": {}, "items": {}, "blocks": {"# BEGIN x": "a = 1\n"}, "released": []}}
+        (self.state / "installation.json").write_text(json.dumps(self.record))
+        code, output = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("not valid TOML", output)
+
 
 class StaleRecords(unittest.TestCase):
     ROLES = {"roles": {"review": {"default": {"model_label": "GPT-6.3 Astra"}},
@@ -119,6 +142,13 @@ class StaleRecords(unittest.TestCase):
         problems = verify_install.stale_records({"resolved_roles": {"review": {"model": "gpt-6.2-astra"}}}, self.ROLES)
         self.assertEqual(len(problems), 1)
         self.assertIn("gpt-6.2-astra", problems[0])
+
+    def test_every_configured_role_is_checked(self):
+        roles = json.loads((Path(__file__).resolve().parents[1] / "config" / "roles.json").read_text())
+        for name in ("quick_code", "quick_non_code", "verification", "long_running"):
+            with self.subTest(name):
+                problems = verify_install.stale_records({"resolved_roles": {name: {"model": "obsolete-1"}}}, roles)
+                self.assertEqual(len(problems), 1)
 
     def test_unknown_role_is_ignored(self):
         self.assertEqual(verify_install.stale_records({"resolved_roles": {"text_generation": {"model": "x"}}}, self.ROLES), [])

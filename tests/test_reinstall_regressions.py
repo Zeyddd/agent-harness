@@ -198,10 +198,6 @@ class ReinstallRegressions(unittest.TestCase):
         self.assertEqual((self.read()["defaultRuntimeMode"], self.read()["requireConnectDeviceApproval"]),
                          ("full", False))
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class InstallWarnings(unittest.TestCase):
     def test_uncommitted_policy_edit_is_reported_in_the_plan(self):
         scripts = str(Path(__file__).resolve().parents[1] / "scripts")
@@ -222,3 +218,52 @@ class InstallWarnings(unittest.TestCase):
                     contextlib.redirect_stdout(output):
                 harness.main(["--state-dir", str(state), "install", "--checkout", str(repo)])
         self.assertIn("uncommitted changes", json.loads(output.getvalue())["notes"][0])
+
+class ApplyReporting(unittest.TestCase):
+    def run_apply(self, commit):
+        scripts = str(Path(__file__).resolve().parents[1] / "scripts")
+        if scripts not in sys.path:
+            sys.path.insert(0, scripts)
+        import harness
+        with tempfile.TemporaryDirectory() as directory:
+            repo, state, staged = (Path(directory) / name for name in ("repo", "state", "staged"))
+            repo.mkdir()
+            (repo / "a.txt").write_text("one\n")
+            for command in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
+                subprocess.run(["git", "-C", str(repo), *command], check=True)
+            staged.mkdir()
+            state.mkdir()
+            (state / "bindings.json").write_text('{"routes": [{"id": "r", "provider": "claude"}]}')
+            output = io.StringIO()
+            code = None
+            with patch("harness.extract_revision", return_value=staged), patch("adapters.bindings.plan", return_value=[]), \
+                    patch("harness.commit", side_effect=commit), patch("harness.prune_releases"), \
+                    contextlib.redirect_stdout(output):
+                code = harness.main(["--state-dir", str(state), "install", "--checkout", str(repo), "--apply"])
+        decoder, text, objects = json.JSONDecoder(), output.getvalue(), []
+        while text.strip():
+            start = text.index("{") if "{" in text else None
+            if start is None:
+                break
+            value, end = decoder.raw_decode(text, start)
+            objects.append(value)
+            text = text[end:]
+        return objects, code
+
+    def test_a_failed_commit_never_reports_applied(self):
+        def fail(*args, **kwargs):
+            raise OSError("disk full")
+
+        objects, code = self.run_apply(fail)
+        self.assertEqual(code, 1)
+        self.assertTrue(objects[0]["apply_requested"])
+        self.assertFalse(any(item.get("applied") for item in objects))
+
+    def test_applied_is_reported_after_commit_succeeds(self):
+        objects, code = self.run_apply(lambda *args, **kwargs: None)
+        self.assertEqual(code, 0)
+        self.assertTrue(objects[-1]["applied"])
+
+
+if __name__ == "__main__":
+    unittest.main()
