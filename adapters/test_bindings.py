@@ -248,6 +248,16 @@ class ProviderBindingsTest(unittest.TestCase):
             ["providerInstances", "claudeAgent", "config", "launchArgs"], f"--append-system-prompt-file {instruction}")
         self.assertEqual(problems, [])
 
+    def test_reinstall_keeps_an_edited_t3_instruction_block(self) -> None:
+        instruction = self.state / "instructions" / "claude-t3.md"
+        route = {"id": "claude-t3", "provider": "claude", "t3_delegation": True, "instruction": str(instruction)}
+        first = next(item for item in self.mutations(route) if item.path == instruction)
+        instruction.parent.mkdir(parents=True)
+        edited = first.content.decode().replace(BEGIN + "\n", BEGIN + "\nMy own line.\n", 1)
+        instruction.write_text(edited)
+        second = [item for item in self.mutations(route, previous=claimed(first)) if item.path == instruction]
+        self.assertTrue(not second or second[0].content.decode() == edited)
+
     def test_t3_antigravity_instructions_keep_the_full_policy(self) -> None:
         (self.revision / "policy" / "personal-policy.md").write_text("Shared guidance body\n", encoding="utf-8")
         instruction = self.state / "instructions" / "agy-t3.md"

@@ -991,8 +991,10 @@ def plan(
                 else:
                     body = _policy(policy, live, state, binding_config, t3=path in t3_instructions)
                 claims = _TextClaims(path, previous)
-                claims.block(BEGIN, END, body.splitlines(), top=False,
-                             required=dedicated and not path.exists())
+                if dedicated and not path.exists():
+                    claims.prior.pop(BEGIN, None)
+                    claims.released.discard(f"block:{BEGIN}")
+                claims.block(BEGIN, END, body.splitlines(), top=False)
                 instruction_files[path] = claims.finish(route["id"])
                 instructions[path] = claims.text
         except BindingError as error:
