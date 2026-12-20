@@ -240,8 +240,6 @@ python3 scripts/harness.py update "$APPROVED_COMMIT"
 python3 scripts/harness.py update "$APPROVED_COMMIT" --apply
 python3 scripts/harness.py restore
 python3 scripts/harness.py restore --apply
-python3 scripts/harness.py uninstall
-python3 scripts/harness.py uninstall --apply
 ```
 
 - Run from the matching harness revision when it changes the adapter code. `--checkout` can point at the canonical Git checkout when you run a separately staged installer script. Keep the pinned parser path available if the change touches existing JSON or JSONC.
