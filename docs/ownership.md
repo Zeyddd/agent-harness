@@ -33,7 +33,7 @@ In `installation.json`, a shared file's entry under `owned` is:
 - Keys of `values` and `items` are `json.dumps(list_of_path_keys)`.
 - `blocks` maps the `BEGIN` marker line to the exact body text between the markers.
 - `released` lists claims the user took over (see below): values by their key as above, single array items as `item:<path key>:<json.dumps(item, sort_keys=True)>`, blocks as `block:<BEGIN marker>`.
-- Claims hold no `before` or `current` snapshots. Whole-file snapshots of shared files exist only in the rollback record `previous.changes` (the most recent install that changed files) and, temporarily, in `pending.json` while an install or its recovery runs.
+- Claims hold no `before` or `current` snapshots. Whole-file snapshots of shared files exist only in the rollback record `previous.changes` (from the most recent install that recorded any change, ownership-only changes included) and, temporarily, in `pending.json` while an install or its recovery runs.
 
 ## Rules on every install
 
