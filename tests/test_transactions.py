@@ -544,6 +544,133 @@ class TransactionTests(unittest.TestCase):
                 tx.differences(mutations, previous)
             self.assertEqual(extra.read_bytes(), b"mine\n")
 
+    def test_hard_kill_during_restore_staging_recovers_and_cleans_staging(self):
+        import subprocess
+        import textwrap
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            state = root / "state"
+            release = state / "releases" / "r1"
+            (release / "skills" / "alpha").mkdir(parents=True)
+            (release / "skills" / "alpha" / "SKILL.md").write_bytes(b"release skill\n")
+            skill_dir = root / "skills" / "alpha"
+            (skill_dir / "sub").mkdir(parents=True)
+            skill_md = skill_dir / "SKILL.md"
+            helper = skill_dir / "sub" / "helper.txt"
+            skill_md.write_bytes(b"copy skill\n")
+            helper.write_bytes(b"helper\n")
+            previous = {
+                str(skill_md): {"before": {"kind": "missing"}, "current": tx.snapshot(skill_md), "routes": ["codex"]},
+                str(helper): {"before": {"kind": "missing"}, "current": tx.snapshot(helper), "routes": ["codex"]},
+            }
+            active = state / "active"
+            mutations = [
+                SimpleNamespace(path=active, content=None, link=release, mode=None, routes=("codex",)),
+                SimpleNamespace(path=skill_dir, content=None, link=active / "skills" / "alpha", mode=None, routes=("codex",)),
+            ]
+            changes = tx.differences(mutations, previous)
+            record = tx.history({"owned": previous}, changes, checkout=str(root), revision="r1", root=release, routes={})
+            tx.commit(state, changes, record)
+
+            scripts_dir = str(Path(__file__).resolve().parents[1] / "scripts")
+            child = textwrap.dedent(f"""
+                import os, sys
+                from pathlib import Path
+                sys.path.insert(0, {scripts_dir!r})
+                import transactions as tx
+
+                state = Path({str(state)!r})
+                skill_dir = Path({str(skill_dir)!r})
+                installation = tx.load_json(state / "installation.json")
+                real_fsync = tx.os.fsync
+
+                def kill_while_staging(fd):
+                    real_fsync(fd)
+                    if not tx.is_link(skill_dir) and any(skill_dir.rglob(".harness-*")):
+                        os._exit(99)
+
+                tx.os.fsync = kill_while_staging
+                tx.restore(state, installation)
+            """)
+            proc = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 99, msg=proc.stderr or proc.stdout)
+            staged_dirs = [p for p in skill_dir.rglob(".harness-*") if p.is_dir()]
+            self.assertEqual(len(staged_dirs), 1)
+            self.assertTrue((staged_dirs[0] / "entry").exists())
+            self.assertTrue((state / "pending.json").exists())
+
+            self.assertTrue(tx.recover(state))
+            self.assertTrue(tx.is_link(skill_dir))
+            self.assertEqual((skill_dir / "SKILL.md").read_bytes(), b"release skill\n")
+            self.assertEqual((release / "skills" / "alpha" / "SKILL.md").read_bytes(), b"release skill\n")
+            self.assertEqual(list(skill_dir.rglob(".harness-*")), [])
+            self.assertFalse((state / "pending.json").exists())
+            self.assertFalse(staged_dirs[0].exists())
+
+            # Recovery rejects both an unrecorded .harness-* directory and a tampered journaled staging directory.
+            tx.save_json(state / "pending.json", {"tx_id": "abc123def456", "changes": changes, "result": {"revision": "other"}})
+            tx._remove_entry(skill_dir)
+            skill_dir.mkdir()
+            stranger = skill_dir / ".harness-stranger"
+            stranger.mkdir()
+            with self.assertRaisesRegex(tx.Conflict, "Expected a file or link"):
+                tx.recover(state)
+            self.assertTrue(stranger.is_dir())
+            stranger.rmdir()
+
+            recorded_stage = skill_dir / ".harness-abc123def456"
+            recorded_stage.mkdir()
+            user_file = recorded_stage / "keep.txt"
+            user_file.write_bytes(b"mine\n")
+            tx.save_json(state / "pending.json", {
+                "tx_id": "abc123def456",
+                "staging": {str(skill_dir): str(recorded_stage)},
+                "changes": changes,
+                "result": {"revision": "other"},
+            })
+            with self.assertRaisesRegex(tx.Conflict, "Temporary staging directory conflicts"):
+                tx.recover(state)
+            self.assertEqual(user_file.read_bytes(), b"mine\n")
+            (state / "pending.json").unlink()
+
+    def test_fresh_restore_refuses_user_empty_dir_replacing_junction(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            state = root / "state"
+            release = state / "releases" / "r1"
+            (release / "skills" / "alpha").mkdir(parents=True)
+            (release / "skills" / "alpha" / "SKILL.md").write_bytes(b"release skill\n")
+            skill_dir = root / "skills" / "alpha"
+            (skill_dir / "sub").mkdir(parents=True)
+            skill_md = skill_dir / "SKILL.md"
+            helper = skill_dir / "sub" / "helper.txt"
+            skill_md.write_bytes(b"copy skill\n")
+            helper.write_bytes(b"helper\n")
+            previous = {
+                str(skill_md): {"before": {"kind": "missing"}, "current": tx.snapshot(skill_md), "routes": ["codex"]},
+                str(helper): {"before": {"kind": "missing"}, "current": tx.snapshot(helper), "routes": ["codex"]},
+            }
+            active = state / "active"
+            mutations = [
+                SimpleNamespace(path=active, content=None, link=release, mode=None, routes=("codex",)),
+                SimpleNamespace(path=skill_dir, content=None, link=active / "skills" / "alpha", mode=None, routes=("codex",)),
+            ]
+            changes = tx.differences(mutations, previous)
+            record = tx.history({"owned": previous}, changes, checkout=str(root), revision="r1", root=release, routes={})
+            tx.commit(state, changes, record)
+
+            tx._remove_entry(skill_dir)
+            skill_dir.mkdir()
+
+            with self.assertRaisesRegex(tx.Conflict, "Expected a file or link"):
+                tx.restore(state, record)
+            self.assertFalse((state / "pending.json").exists())
+            self.assertFalse(tx.is_link(skill_dir))
+            self.assertTrue(skill_dir.is_dir())
+            self.assertEqual(list(skill_dir.iterdir()), [])
+            self.assertFalse(tx.recover(state))
+
     def test_junction_is_recognized_as_owned_link_by_snapshot_and_verify(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

@@ -32,6 +32,32 @@ def _aside_path(path: Path, tx_id: str | None = None) -> Path:
     return path.with_name(f".{path.name}.harness-old-{tx_id}")
 
 
+def _staging_path(parent: Path, tx_id: str) -> Path:
+    return parent / f".harness-{tx_id}"
+
+
+def _valid_staging_dir(stage: Path) -> bool:
+    if is_link(stage) or not stage.is_dir():
+        return False
+    for entry in stage.iterdir():
+        if entry.name != "entry":
+            return False
+        if not (is_link(entry) or stat.S_ISREG(entry.lstat().st_mode)):
+            return False
+    return True
+
+
+def _remove_staging_dir(stage: Path) -> None:
+    if not (stage.exists() or is_link(stage)):
+        return
+    if not _valid_staging_dir(stage):
+        raise Conflict(f"Temporary staging directory conflicts with a local edit: {stage}")
+    entry = stage / "entry"
+    if entry.exists() or is_link(entry):
+        _remove_entry(entry)
+    stage.rmdir()
+
+
 def _remove_entry(path: Path) -> None:
     if os.name == "nt" and (path.is_junction() or (path.is_symlink() and path.is_dir())):
         path.rmdir()
@@ -114,15 +140,20 @@ PRIVATE_DIR_MODE = 0o700 if os.name != "nt" else 0o777
 
 
 @contextmanager
-def staging_dir(parent: Path, prefix: str):
+def staging_dir(parent: Path, prefix: str, *, path: Path | None = None):
     """A scratch folder in parent; on Windows it inherits parent's permissions so moved-out files stay readable."""
-    if os.name != "nt":
+    if path is None and os.name != "nt":
         with tempfile.TemporaryDirectory(prefix=prefix, dir=parent) as scratch:
             yield Path(scratch)
         return
-    # Python 3.12.4+ makes mkdtemp folders private on Windows (CVE-2024-4030); files moved out keep that ACL.
-    scratch = parent / f"{prefix}{secrets.token_hex(6)}"
-    scratch.mkdir()
+    if path is not None:
+        if path.exists() or is_link(path):
+            raise Conflict(f"Temporary staging directory already exists at {path}")
+        scratch = path
+    else:
+        # Python 3.12.4+ makes mkdtemp folders private on Windows (CVE-2024-4030); files moved out keep that ACL.
+        scratch = parent / f"{prefix}{secrets.token_hex(6)}"
+    scratch.mkdir(mode=PRIVATE_DIR_MODE)
     try:
         yield scratch
     finally:
@@ -161,13 +192,13 @@ def _swap_dir_link(staged: Path, path: Path, backup: Path | None = None) -> None
     _remove_entry(aside)
 
 
-def write(path: Path, value: dict, *, backup: Path | None = None) -> None:
+def write(path: Path, value: dict, *, backup: Path | None = None, stage_dir: Path | None = None) -> None:
     if value["kind"] == "missing":
         _remove_entry(path)
         return
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    with staging_dir(path.parent, ".harness-") as scratch:
+    with staging_dir(path.parent, ".harness-", path=stage_dir) as scratch:
         staged = scratch / "entry"
         if value["kind"] == "link":
             _create_link(staged, Path(value["target"]))
@@ -274,9 +305,16 @@ def _index_copy_children(changes: dict) -> dict[str, dict[str, dict]]:
     return indexed
 
 
-def _copy_dir_matches(path: Path, change: dict, children: dict[str, dict]) -> bool:
+def _copy_dir_matches(
+    path: Path,
+    change: dict,
+    children: dict[str, dict],
+    *,
+    directions: tuple[str, ...] = ("forward", "reverse"),
+    staging: set[Path] | frozenset[Path] = frozenset(),
+) -> bool:
     direction = _is_copy_dir_change(change)
-    if direction is None or is_link(path) or not path.is_dir() or not children:
+    if direction not in directions or is_link(path) or not path.is_dir() or not children:
         return False
     for child in children.values():
         if direction == "forward":
@@ -286,6 +324,10 @@ def _copy_dir_matches(path: Path, change: dict, children: dict[str, dict]) -> bo
             return False
     required_dirs = _required_dirs(path, children)
     for entry in path.rglob("*"):
+        if entry in staging and entry.is_dir() and not is_link(entry):
+            continue
+        if entry.parent in staging and entry.name == "entry":
+            continue
         if entry.is_dir() and not is_link(entry):
             if entry not in required_dirs:
                 return False
@@ -294,6 +336,14 @@ def _copy_dir_matches(path: Path, change: dict, children: dict[str, dict]) -> bo
         if child is None or snapshot(entry) not in (child["before"], child["current"]):
             return False
     return True
+
+
+def _unlinked_staging_dirs(staging: dict[str, Path], changes: dict) -> list[Path]:
+    return [
+        stage
+        for stage in staging.values()
+        if not any(is_link(anc) for anc, _ in _link_ancestors_in(stage, changes))
+    ]
 
 
 def _covered_by_link_ancestor(path: Path, change: dict, changes: dict, *, allow_current: bool) -> bool:
@@ -386,9 +436,31 @@ def recover(state: Path) -> bool:
         return False
     changes = journal["changes"]
     backups = {key: Path(value) for key, value in journal.get("backups", {}).items()}
+    staging = {key: Path(value) for key, value in journal.get("staging", {}).items()}
     tx_id = journal.get("tx_id") or secrets.token_hex(6)
     copy_children = _index_copy_children(changes)
+    active_staging = _unlinked_staging_dirs(staging, changes)
+    staging_set = set(active_staging)
+
+    def ensure_staging(parent: Path) -> Path:
+        parent_str = str(parent)
+        stage = staging.get(parent_str)
+        if stage is None:
+            stage = _staging_path(parent, tx_id)
+            if stage.exists() or is_link(stage):
+                raise Conflict(f"Temporary staging directory already exists at {stage}")
+            staging[parent_str] = stage
+            journal["tx_id"] = tx_id
+            journal["staging"] = {key: str(value) for key, value in staging.items()}
+            save_json(journal_path, journal)
+        return stage
+
+    for stage in active_staging:
+        if (stage.exists() or is_link(stage)) and not _valid_staging_dir(stage):
+            raise Conflict(f"Temporary staging directory conflicts with a local edit: {stage}")
     if load_json(state / "installation.json") == journal["result"]:
+        for stage in active_staging:
+            _remove_staging_dir(stage)
         for path_str, backup in backups.items():
             change = changes.get(path_str)
             if change is None:
@@ -400,7 +472,7 @@ def recover(state: Path) -> bool:
             path = Path(path_str)
             if _covered_by_link_ancestor(path, change, changes, allow_current=True):
                 continue
-            if _copy_dir_matches(path, change, copy_children.get(path_str, {})):
+            if _copy_dir_matches(path, change, copy_children.get(path_str, {}), staging=staging_set):
                 continue
             live = snapshot(path)
             backup = backups.get(path_str)
@@ -412,6 +484,8 @@ def recover(state: Path) -> bool:
                     raise Conflict(f"Interrupted update conflicts with a local edit: {path}")
             elif live not in (change["before"], change["current"]):
                 raise Conflict(f"Interrupted update conflicts with a local edit: {path}")
+        for stage in active_staging:
+            _remove_staging_dir(stage)
         for path_str, change in reversed(list(changes.items())):
             path = Path(path_str)
             if _covered_by_link_ancestor(path, change, changes, allow_current=False):
@@ -428,7 +502,8 @@ def recover(state: Path) -> bool:
                         os.replace(backup, path)
                 elif saved == change["current"]:
                     if live["kind"] == "missing":
-                        write(path, change["before"], backup=backup)
+                        stage_dir = ensure_staging(path.parent) if change["before"]["kind"] != "missing" else None
+                        write(path, change["before"], backup=backup, stage_dir=stage_dir)
                         _remove_entry(backup)
                     elif live == change["before"]:
                         _remove_entry(backup)
@@ -436,9 +511,10 @@ def recover(state: Path) -> bool:
             direction = _is_copy_dir_change(change)
             if direction is not None and _copy_dir_matches(path, change, copy_children.get(path_str, {})):
                 if direction == "reverse":
-                    write(path, change["before"])
+                    write(path, change["before"], stage_dir=ensure_staging(path.parent))
                 continue
             if snapshot(path) != change["before"]:
+                stage_dir = ensure_staging(path.parent) if change["before"]["kind"] != "missing" else None
                 if _is_windows() and _uses_link_backup(change):
                     if backup is None:
                         backup = _aside_path(path, tx_id)
@@ -448,9 +524,9 @@ def recover(state: Path) -> bool:
                         journal["tx_id"] = tx_id
                         journal["backups"] = {key: str(value) for key, value in backups.items()}
                         save_json(journal_path, journal)
-                    write(path, change["before"], backup=backup)
+                    write(path, change["before"], backup=backup, stage_dir=stage_dir)
                 else:
-                    write(path, change["before"])
+                    write(path, change["before"], stage_dir=stage_dir)
     journal_path.unlink()
     return True
 
@@ -462,6 +538,7 @@ def commit(state: Path, changes: dict, result: dict) -> None:
     copy_children = _index_copy_children(changes)
     tx_id = secrets.token_hex(6)
     backups: dict[str, Path] = {}
+    staging: dict[str, Path] = {}
     for path_str, change in changes.items():
         path = Path(path_str)
         if change["before"]["kind"] == "missing" and any(
@@ -469,7 +546,7 @@ def commit(state: Path, changes: dict, result: dict) -> None:
             for anc, anc_change in _link_ancestors_in(path, changes)
         ):
             continue
-        if _copy_dir_matches(path, change, copy_children.get(path_str, {})):
+        if _copy_dir_matches(path, change, copy_children.get(path_str, {}), directions=("forward",)):
             continue
         if snapshot(path) != change["before"]:
             raise Conflict(f"File changed after planning: {path}")
@@ -478,17 +555,32 @@ def commit(state: Path, changes: dict, result: dict) -> None:
             if backup.exists() or is_link(backup):
                 raise Conflict(f"Temporary link backup already exists at {backup}")
             backups[path_str] = backup
+    for path_str, change in changes.items():
+        if change["current"] == change["before"]:
+            continue
+        parent = Path(path_str).parent
+        parent_str = str(parent)
+        if parent_str in staging:
+            continue
+        stage = _staging_path(parent, tx_id)
+        if not any(is_link(anc) for anc, _ in _link_ancestors_in(stage, changes)):
+            if stage.exists() or is_link(stage):
+                raise Conflict(f"Temporary staging directory already exists at {stage}")
+        staging[parent_str] = stage
     journal = {"tx_id": tx_id, "changes": changes, "result": result}
     if backups:
         journal["backups"] = {key: str(value) for key, value in backups.items()}
+    if staging:
+        journal["staging"] = {key: str(value) for key, value in staging.items()}
     save_json(state / "pending.json", journal)
     try:
         for path_str, change in changes.items():
             path = Path(path_str)
-            if not _copy_dir_matches(path, change, copy_children.get(path_str, {})) and snapshot(path) != change["before"]:
+            if not _copy_dir_matches(path, change, copy_children.get(path_str, {}), directions=("forward",)) and snapshot(path) != change["before"]:
                 raise Conflict(f"File changed during apply: {path}")
             if change["current"] != change["before"]:
-                write(path, change["current"], backup=backups.get(path_str))
+                stage_dir = staging.get(str(path.parent)) if change["current"]["kind"] != "missing" else None
+                write(path, change["current"], backup=backups.get(path_str), stage_dir=stage_dir)
         save_json(state / "installation.json", result)
     except (OSError, ValueError):
         recover(state)
