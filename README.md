@@ -155,8 +155,12 @@ case "$(uname -s)" in
   Darwin) HARNESS_STATE="$HOME/Library/Application Support/agent-harness" ;;
   Linux) HARNESS_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/agent-harness" ;;
 esac
-rm -r "$HARNESS_STATE/installer-deps" 2>/dev/null
-python3 -m pip install --target "$HARNESS_STATE/installer-deps" -r adapters/requirements-jsonc.txt
+D="$HARNESS_STATE/installer-deps"
+rm -r "$D.new" "$D.old" 2>/dev/null || true
+python3 -m pip install --target "$D.new" -r adapters/requirements-jsonc.txt
+PYTHONPATH="$D.new" python3 -c 'from importlib.metadata import version; import json5; assert version("json-five") == "1.1.2"'
+[ ! -e "$D" ] || mv "$D" "$D.old"
+mv "$D.new" "$D"
 python3 scripts/bootstrap_bindings.py --native claude          # prints the bindings
 python3 scripts/bootstrap_bindings.py --native claude --write  # saves them
 python3 scripts/harness.py install --checkout "$PWD"           # preview

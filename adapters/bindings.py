@@ -985,12 +985,14 @@ def plan(
         try:
             path = _absolute(route["instruction"], f"{route['id']} instruction file")
             if path not in instruction_files:
-                if path in t3_instructions and path not in full_policy_paths:
+                dedicated = path in t3_instructions and path not in full_policy_paths
+                if dedicated:
                     body = T3_POLICY.rstrip()
                 else:
                     body = _policy(policy, live, state, binding_config, t3=path in t3_instructions)
                 claims = _TextClaims(path, previous)
-                claims.block(BEGIN, END, body.splitlines(), top=False)
+                claims.block(BEGIN, END, body.splitlines(), top=False,
+                             required=dedicated)
                 instruction_files[path] = claims.finish(route["id"])
                 instructions[path] = claims.text
         except BindingError as error:
