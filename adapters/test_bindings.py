@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from .bindings import BEGIN, BindingError, Mutation, plan
+from .bindings import BEGIN, BindingError, Mutation, _is_link, plan
 
 
 SCRATCH = [] if os.name == "nt" else ["/tmp"]  # Antigravity scratch grants name POSIX temp folders only
@@ -762,6 +762,58 @@ class ProviderBindingsTest(unittest.TestCase):
         planned = self.mutations({"id": "codex", "provider": "codex", "skills": str(skills), "skill_delivery": "link"})
         self.assertEqual({item.path.name for item in planned if item.link}, set(self.skills))
 
+    def test_default_skill_delivery_is_link_and_active_comes_first(self) -> None:
+        skills = self.host / "skills"
+        route = {"id": "codex", "provider": "codex", "skills": str(skills)}
+        planned = plan(self.revision, {"routes": [route]}, self.state, live_root=self.live)
+        self.assertEqual(planned[0].path, self.state / "active")
+        self.assertEqual({item.path.name for item in planned[1:] if item.link}, set(self.skills))
+
+    def test_owned_copy_dir_converts_to_link_and_refuses_unowned_file(self) -> None:
+        from scripts.transactions import snapshot as take
+
+        skills = self.host / "skills"
+        previous = {}
+        for name in self.skills:
+            src = self.revision / "skills" / name
+            dst = skills / name
+            for entry in sorted(src.rglob("*")):
+                if entry.is_file():
+                    target = dst / entry.relative_to(src)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(entry.read_bytes())
+                    previous[str(target)] = {"before": {"kind": "missing"}, "current": take(target), "routes": ["codex"]}
+        route = {"id": "codex", "provider": "codex", "skills": str(skills)}
+        planned = self.mutations(route, previous=previous)
+        self.assertEqual({item.path.name for item in planned if item.link}, set(self.skills))
+
+        extra = skills / self.skills[0] / "personal.md"
+        extra.write_text("keep me\n")
+        with self.assertRaisesRegex(BindingError, "not an owned link"):
+            self.mutations(route, previous=previous)
+        self.assertEqual(extra.read_text(), "keep me\n")
+
+    def test_owned_copy_dir_refuses_unexpected_empty_dir(self) -> None:
+        from scripts.transactions import snapshot as take
+
+        skills = self.host / "skills"
+        previous = {}
+        for name in self.skills:
+            src = self.revision / "skills" / name
+            dst = skills / name
+            for entry in sorted(src.rglob("*")):
+                if entry.is_file():
+                    target = dst / entry.relative_to(src)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(entry.read_bytes())
+                    previous[str(target)] = {"before": {"kind": "missing"}, "current": take(target), "routes": ["codex"]}
+        empty = skills / self.skills[0] / "personal"
+        empty.mkdir()
+        route = {"id": "codex", "provider": "codex", "skills": str(skills)}
+        with self.assertRaisesRegex(BindingError, "not an owned link"):
+            self.mutations(route, previous=previous)
+        self.assertTrue(empty.is_dir())
+
     def retire(self, previous: dict, remaining: list[dict]) -> dict:
         """Plan with the routes that remain in bindings.json, apply it and return the new ownership records."""
         from scripts.transactions import commit, differences, history
@@ -794,14 +846,14 @@ class ProviderBindingsTest(unittest.TestCase):
         route = {"id": "opencode", "provider": "claude", "instruction": str(instruction), "skills": str(skills),
                  "skill_delivery": "link", "settings": str(settings), "permission": {"mode": "default"}}
         owned = self.retire({}, [route])
-        self.assertTrue((skills / "alpha").is_symlink())
+        self.assertTrue(_is_link(skills / "alpha"))
         self.assertIn(BEGIN, instruction.read_text())
         self.assertEqual(json.loads(settings.read_text())["permissions"]["defaultMode"], "default")
         other = {"id": "claude", "provider": "claude"}
         self.assertIn(str(skills / "alpha"), owned)
         owned = self.retire(owned, [other])
         self.assertEqual(owned, {})
-        self.assertFalse((skills / "alpha").is_symlink() or (skills / "alpha").exists())
+        self.assertFalse(_is_link(skills / "alpha") or (skills / "alpha").exists())
         self.assertEqual(instruction.read_text(), "mine\n")
         self.assertEqual(json.loads(settings.read_text()).get("theme"), "dark")
         self.assertNotIn("defaultMode", json.loads(settings.read_text()).get("permissions", {}))
