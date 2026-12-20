@@ -243,22 +243,39 @@ class _StateLock:
         lock_path = self.state / "installer.lock"
         if os.name == "nt":
             import ctypes
-            import msvcrt
             from ctypes import wintypes
 
             class _FileDispositionInfoEx(ctypes.Structure):
                 _fields_ = [("Flags", wintypes.DWORD)]
 
             kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CreateFileW.argtypes = [
+                wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+            ]
+            kernel32.CreateFileW.restype = wintypes.HANDLE
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            kernel32.CloseHandle.restype = wintypes.BOOL
             kernel32.SetFileInformationByHandle.argtypes = [
                 wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
             ]
             kernel32.SetFileInformationByHandle.restype = wintypes.BOOL
-            info = _FileDispositionInfoEx(0x00000001 | 0x00000002)
-            handle = msvcrt.get_osfhandle(self._file.fileno())
-            if not kernel32.SetFileInformationByHandle(handle, 21, ctypes.byref(info), ctypes.sizeof(info)):
+
+            # Open and close a separate DELETE handle so POSIX unlink removes the
+            # directory entry immediately while self._file keeps the lock open.
+            share = 0x00000001 | 0x00000002 | 0x00000004
+            delete_handle = kernel32.CreateFileW(str(lock_path), 0x00010000, share, None, 3, 0x80, None)
+            invalid = ctypes.c_void_p(-1).value
+            if delete_handle in (None, invalid):
                 err = ctypes.get_last_error()
                 raise OSError(err, os.strerror(err), str(lock_path))
+            try:
+                info = _FileDispositionInfoEx(0x00000001 | 0x00000002)
+                if not kernel32.SetFileInformationByHandle(delete_handle, 21, ctypes.byref(info), ctypes.sizeof(info)):
+                    err = ctypes.get_last_error()
+                    raise OSError(err, os.strerror(err), str(lock_path))
+            finally:
+                kernel32.CloseHandle(delete_handle)
         else:
             lock_path.unlink(missing_ok=True)
         self.state.rmdir()

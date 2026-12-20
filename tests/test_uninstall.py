@@ -956,7 +956,7 @@ class UninstallTests(unittest.TestCase):
         report = json.loads(out)
         self.assertIsNone(report["remove_state_dir"])
         self.assertTrue(tx.is_link(active))
-        self.assertEqual(Path(os.readlink(active)), external)
+        self.assertEqual(tx.snapshot(active), {"kind": "link", "target": str(external)})
         self.assertTrue(self.state.exists())
         self.assertTrue(external.is_dir())
 
