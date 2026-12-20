@@ -9,6 +9,7 @@ import os
 import platform
 import re
 import shutil
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -102,12 +103,12 @@ def running_checkout(requested: Path | None, installation: dict) -> Path:
     recorded = installation.get("checkout")
     if not (ROOT / ".git").exists():
         script = Path(recorded) / "scripts" / "harness.py" if recorded else Path("<your checkout>") / "scripts" / "harness.py"
-        hint = f' Rerun the same command as python3 "{script}", without --checkout.'
+        hint = f" Rerun the same command as python3 {shlex.quote(str(script))}, without --checkout."
         raise Conflict(f"{ROOT / 'scripts' / 'harness.py'} is an installed release copy, not a git checkout.{hint}")
     if requested is not None and Path(requested).expanduser().resolve() != ROOT:
         resolved = Path(requested).expanduser().resolve()
         raise Conflict(f"--checkout names {resolved}, but this script runs from {ROOT}. "
-                       f'Rerun the same command as python3 "{resolved / "scripts" / "harness.py"}", without --checkout.')
+                       f"Rerun the same command as python3 {shlex.quote(str(resolved / 'scripts' / 'harness.py'))}, without --checkout.")
     return ROOT
 
 

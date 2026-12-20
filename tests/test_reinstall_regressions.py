@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -279,8 +280,8 @@ class RunningCheckout(unittest.TestCase):
             state.mkdir()
             (state / "bindings.json").write_text('{"routes": [{"id": "r", "provider": "claude"}]}')
             mismatch = self.refused(state, new, "--checkout", str(old))
-            self.assertIn(f'Rerun the same command as python3 "{old / "scripts" / "harness.py"}", without --checkout', mismatch)
+            self.assertIn(f"Rerun the same command as python3 {shlex.quote(str(old / 'scripts' / 'harness.py'))}, without --checkout", mismatch)
             message = self.refused(state, release, recorded=old)
             self.assertIn(str(release / "scripts" / "harness.py"), message)
             self.assertIn("release copy", message)
-            self.assertIn(f'Rerun the same command as python3 "{old / "scripts" / "harness.py"}", without --checkout', message)
+            self.assertIn(f"Rerun the same command as python3 {shlex.quote(str(old / 'scripts' / 'harness.py'))}, without --checkout", message)
