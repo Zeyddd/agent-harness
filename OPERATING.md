@@ -101,7 +101,7 @@ rm -r "$D.new" 2>/dev/null || true
 python3 -m pip install --target "$D.new" -r adapters/requirements-jsonc.txt &&
   PYTHONPATH="$D.new" python3 -c 'from importlib.metadata import version; import json5; assert version("json-five") == "1.1.2"' &&
   { [ ! -e "$D" ] || { rm -r "$D.old" 2>/dev/null; mv "$D" "$D.old"; }; } &&
-  mv "$D.new" "$D"
+  { mv "$D.new" "$D" || { mv "$D.old" "$D" 2>/dev/null; false; }; }
 
 python3 scripts/harness.py install --checkout "$PWD"
 python3 scripts/harness.py install --checkout "$PWD" --apply
