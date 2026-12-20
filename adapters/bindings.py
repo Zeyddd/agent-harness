@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import extras, merge_guard
-from .settings import BindingError, JsonSettings, codex_permission_lines, split_block
+from .settings import BindingError, JsonSettings, codex_permission_lines, parse_json_with_comments, split_block
 
 
 BEGIN = "<!-- BEGIN agent-harness personal policy -->"
@@ -455,14 +455,102 @@ def _read_origin_value(prior_origin: dict[str, Any], keys: tuple[str, ...], path
     return _lookup_nested(parsed, keys)
 
 
-def _same_json_bytes_meaning(left: str, right: str) -> bool:
-    left_dec = json.loads(left, parse_float=Decimal)
-    right_dec = json.loads(right, parse_float=Decimal)
-    if left_dec != right_dec:
+def with_migrated_origins(installation: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Return owned records enriched with pre-install origins recoverable from previous.changes."""
+    owned = dict(installation.get("owned", {}))
+    prev = installation.get("previous")
+    if not isinstance(prev, dict):
+        return owned
+    prev_changes = prev.get("changes")
+    prev_owned = prev.get("owned")
+    if not isinstance(prev_changes, dict) or not isinstance(prev_owned, dict):
+        return owned
+    for path, record in list(owned.items()):
+        if not isinstance(record, dict) or "claims" not in record or "origin" in record:
+            continue
+        if path in prev_owned or path not in prev_changes:
+            continue
+        change = prev_changes[path]
+        if not isinstance(change, dict):
+            continue
+        before = change.get("before")
+        if not isinstance(before, dict) or before.get("kind") not in ("missing", "file"):
+            continue
+        origin: dict[str, Any] = {
+            "existed": before["kind"] != "missing",
+            "before": copy.deepcopy(before),
+        }
+        current = change.get("current")
+        if isinstance(current, dict) and current.get("kind") == "file":
+            origin["written_sha256"] = _sha256(base64.b64decode(current["data"]))
+        owned[path] = {**record, "origin": origin}
+    return owned
+
+
+def _collect_container_paths(data: Any, prefix: tuple[str, ...] = ()) -> set[str]:
+    found: set[str] = set()
+    if isinstance(data, dict):
+        for key, value in data.items():
+            current = (*prefix, key)
+            if isinstance(value, (dict, list)):
+                found.add(json.dumps(list(current)))
+                found.update(_collect_container_paths(value, current))
+    return found
+
+
+def _derive_preexisting(
+    prior_origin: dict[str, Any], prior_enforced: dict[str, list[Any]], path: Path,
+) -> dict[str, list[Any]] | None:
+    """Derive pre-existing enforced array items from origin.before when historical claims lack them."""
+    before = prior_origin.get("before", {})
+    kind = before.get("kind")
+    if kind == "missing":
+        return {}
+    if kind != "file":
+        return None
+    raw = base64.b64decode(before["data"])
+    if not raw:
+        return {}
+    try:
+        parsed = JsonSettings(raw.decode("utf-8"), path).data
+    except (UnicodeError, BindingError):
+        return None
+    derived: dict[str, list[Any]] = {}
+    for key, items in prior_enforced.items():
+        keys = tuple(json.loads(key))
+        existing = _lookup_nested(parsed, keys)
+        if not isinstance(existing, list):
+            continue
+        matches = [copy.deepcopy(item) for item in items if any(_same(item, entry) for entry in existing)]
+        if matches:
+            derived[key] = matches
+    return derived
+
+
+def _hook_script_refs(item: Any) -> set[str]:
+    refs: set[str] = set()
+    if not isinstance(item, dict):
+        return refs
+    for hook in item.get("hooks") or []:
+        command = hook.get("command") if isinstance(hook, dict) else None
+        if not isinstance(command, str):
+            continue
+        refs.add(command)
+        match = re.search(r"scripts[/\\]hooks[/\\]([A-Za-z0-9_.-]+)", command)
+        if match:
+            refs.add(match.group(1))
+    return refs
+
+
+def _same_json_bytes_meaning(left: str, right: str, *, strict: bool = True) -> bool:
+    try:
+        left_data, left_comments = parse_json_with_comments(left, strict=strict)
+        right_data, right_comments = parse_json_with_comments(right, strict=strict)
+    except (ValueError, BindingError):
         return False
-    if json.dumps(left_dec, sort_keys=False, default=str) != json.dumps(right_dec, sort_keys=False, default=str):
+    if left_comments != right_comments or left_data != right_data:
         return False
-    return json.dumps(json.loads(left), sort_keys=False) == json.dumps(json.loads(right), sort_keys=False)
+    return json.dumps(left_data, sort_keys=False, default=str) == json.dumps(right_data, sort_keys=False, default=str)
 
 
 class _JsonClaims:
@@ -495,9 +583,22 @@ class _JsonClaims:
             copy.deepcopy(record["origin"]) if record and "origin" in record
             else _retired_origin(path, retired_origins)
         )
-        self.existing_containers: set[str] = (
-            set(self.prior_origin.get("existing_containers", [])) if self.prior_origin else set()
-        )
+        if self.prior_origin is not None and not self.prior_preexisting and self.prior_enforced and not self.has_preexisting_info:
+            derived = _derive_preexisting(self.prior_origin, self.prior_enforced, path)
+            if derived is not None:
+                self.prior_preexisting = derived
+                self.has_preexisting_info = True
+        if self.prior_origin is not None and "existing_containers" in self.prior_origin:
+            self.existing_containers: set[str] = set(self.prior_origin.get("existing_containers", []))
+        elif self.prior_origin is not None and self.prior_origin.get("before", {}).get("kind") == "file":
+            raw = base64.b64decode(self.prior_origin["before"]["data"])
+            try:
+                before_data = JsonSettings(raw.decode("utf-8"), path).data if raw else {}
+            except (UnicodeError, BindingError):
+                before_data = {}
+            self.existing_containers = _collect_container_paths(before_data)
+        else:
+            self.existing_containers = set()
         self.created_containers: set[str] = (
             set(self.prior_origin.get("created_containers", [])) if self.prior_origin else set()
         )
@@ -648,11 +749,19 @@ class _JsonClaims:
             raise BindingError(f"existing {_shown(keys)} in {self.path} must be an array")
         prior = self.prior_items.get(key, [])
         prior_pre = self.prior_preexisting.get(key, [])
+        prior_enf = self.prior_enforced.get(key, [])
         prior_released = set(self.released)
+        kept_unknown: list[Any] = []
         for item in prior:
             if any(_same(item, prev) for prev in prior_pre):
                 continue
             if not any(_same(item, wanted) for wanted in desired):
+                if any(_same(item, rule) for rule in prior_enf) and not self.has_preexisting_info:
+                    present_now = self.get(keys)
+                    if isinstance(present_now, list) and any(_same(item, existing) for existing in present_now):
+                        self.note(keys, "enforced item may have existed before install (older record); kept")
+                        kept_unknown.append(item)
+                    continue
                 self._drop(keys, item)
         present = self.get(keys)
         present = [] if present is _MISSING else present
@@ -672,14 +781,14 @@ class _JsonClaims:
                 missing.append(item)
                 claimed.append(item)
                 if ours and not was_pre:
-                    drifted = self.drifted_items.setdefault(key, [])
-                    if not any(_same(item, recorded) for recorded in drifted):
-                        drifted.append(copy.deepcopy(item))
+                    self._record_drifted(key, item)
                 if ours or mark in prior_released:
                     self.note(keys, f"{enforced_as[0]} {json.dumps(item)} was missing and was added back; "
                                     f"{enforced_as[1]}")
             elif ours:
                 self.released.add(mark)
+                if not was_pre and self._looks_drifted_hook(keys, item, present):
+                    self._record_drifted(key, item)
                 self.note(keys, f"you removed {json.dumps(item)}, so the harness no longer adds it")
             elif mark in self.released:
                 self.note(keys, f"you removed {json.dumps(item)}; it was not added again")
@@ -689,14 +798,34 @@ class _JsonClaims:
 
         if missing:
             self.editor.array(keys, missing)
+        if kept_unknown:
+            claimed.extend(item for item in kept_unknown if not any(_same(item, existing) for existing in claimed))
         if claimed:
             self.items[key] = claimed
-        kept = [item for item in claimed if any(_same(item, rule) for rule in enforced)]
+        kept = [item for item in claimed if any(_same(item, rule) for rule in enforced)
+                or any(_same(item, rule) for rule in kept_unknown)]
         if kept:
             self.enforced[key] = kept
         pre_kept = [item for item in preexisting if any(_same(item, rule) for rule in enforced)]
         if pre_kept:
             self.preexisting[key] = pre_kept
+
+    def _record_drifted(self, key: str, item: Any) -> None:
+        drifted = self.drifted_items.setdefault(key, [])
+        if not any(_same(item, recorded) for recorded in drifted):
+            drifted.append(copy.deepcopy(item))
+
+    def _looks_drifted_hook(self, keys: tuple[str, ...], item: Any, present: list[Any]) -> bool:
+        if not keys or keys[0] != "hooks":
+            return False
+        refs = _hook_script_refs(item)
+        if not refs:
+            return False
+        for existing in present:
+            other_refs = _hook_script_refs(existing)
+            if refs & other_refs:
+                return True
+        return False
 
     def _drop(self, keys: tuple[str, ...], item: Any) -> None:
         live = self.get(keys)
@@ -775,11 +904,14 @@ class _JsonClaims:
                         self.editor.remove_item(keys, index)
                         removed_any = True
                         removed_from_array = True
-                    elif uninstall and mark not in self.released:
-                        self.kept.append({
-                            "path": str(self.path),
-                            "reason": f"{_shown(keys)} entry no longer matches since install (edited or removed)",
-                        })
+                    elif mark not in self.released:
+                        if uninstall:
+                            self.kept.append({
+                                "path": str(self.path),
+                                "reason": f"{_shown(keys)} entry no longer matches since install (edited or removed)",
+                            })
+                        else:
+                            self._record_drifted(key, item)
                 if (removed_from_array and not self.get(keys)
                         and self.prior_origin is not None and key not in self.existing_containers
                         and not self.editor.has_comments(keys)):
@@ -831,18 +963,20 @@ class _JsonClaims:
                         rendered = self.editor.render()
                         if before_bytes == b"" and not self.editor.data and not self.user_modified:
                             content_bytes = before_bytes
-                        elif (before_bytes != b"" and self.editor.strict
-                              and _same_json_bytes_meaning(rendered, before_bytes.decode("utf-8"))):
+                        elif (before_bytes != b"" and not self.user_modified
+                              and _same_json_bytes_meaning(
+                                  rendered, before_bytes.decode("utf-8"), strict=self.editor.strict)):
                             content_bytes = before_bytes
                         else:
                             content_bytes = rendered.encode("utf-8")
                     elif self.prior_record is None and self.basis is not None and not self.user_modified:
                         if before_bytes == b"" and not self.editor.data:
                             content_bytes = before_bytes
-                        elif (before_bytes != b"" and self.editor.strict
+                        elif (before_bytes != b""
                               and "written_sha256" in self.prior_origin
                               and _sha256(self.basis) == self.prior_origin["written_sha256"]
-                              and _same_json_bytes_meaning(self.live, before_bytes.decode("utf-8"))):
+                              and _same_json_bytes_meaning(
+                                  self.live, before_bytes.decode("utf-8"), strict=self.editor.strict)):
                             content_bytes = before_bytes
                         else:
                             content_bytes = self.basis

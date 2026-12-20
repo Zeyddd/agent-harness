@@ -113,7 +113,7 @@ def running_checkout(requested: Path | None, installation: dict) -> Path:
 
 
 def apply_revision(state: Path, args: argparse.Namespace) -> None:
-    from adapters.bindings import plan
+    from adapters.bindings import plan, with_migrated_origins
 
     with locked(state):
         config = binding_config(state)
@@ -135,8 +135,9 @@ def apply_revision(state: Path, args: argparse.Namespace) -> None:
         with staging_dir(state, "stage-") as tmp:
             staged = extract_revision(checkout, revision, tmp)
             previous = installation.get("owned", {})
+            plan_previous = with_migrated_origins(installation)
             mutations = plan(
-                staged, config, state, previous,
+                staged, config, state, plan_previous,
                 live_root=live_root, retired_origins=installation.get("retired_origins"),
             )
             changes = differences(mutations, previous)
@@ -164,7 +165,7 @@ def apply_revision(state: Path, args: argparse.Namespace) -> None:
             applied_routes = {route_id: {"revision": revision, "root": str(live_root)} for route_id in routes}
             result = history(
                 installation, changes, checkout=str(checkout), revision=revision,
-                root=live_root, routes=applied_routes,
+                root=live_root, routes=applied_routes, mutations=mutations,
             )
             commit(state, changes, result)
             try:

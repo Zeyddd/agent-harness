@@ -72,6 +72,55 @@ def _kept_comments(tokens: list[Any]) -> list[Any]:
     return [token for token in tokens if not isinstance(token, str)]
 
 
+def _collect_comments(node: Any) -> list[Any]:
+    """Collect every comment token attached to or nested inside a json5 AST node in source order."""
+    comments: list[Any] = []
+
+    def walk(current: Any) -> None:
+        for attr in ("wsc_before", "leading_wsc"):
+            comments.extend(_kept_comments(getattr(current, attr, [])))
+        if hasattr(current, "key_value_pairs"):
+            for key, value in current.key_value_pairs:
+                walk(key)
+                walk(value)
+        elif hasattr(current, "values"):
+            for value in current.values:
+                walk(value)
+        comments.extend(_kept_comments(getattr(current, "wsc_after", [])))
+
+    walk(node)
+    return comments
+
+
+def _with_comments(tokens: list[Any], comments: list[Any], ending: str) -> list[Any]:
+    """Append rescued comments to a token list, keeping line comments newline-terminated."""
+    result = list(tokens)
+    if not comments:
+        return result
+    if not result or not (isinstance(result[-1], str) and result[-1].endswith(("\n", "\r"))):
+        result.append(ending)
+    for comment in comments:
+        result.append(comment)
+        result.append(ending)
+    return result
+
+
+def parse_json_with_comments(source: str, *, strict: bool) -> tuple[Any, list[str]]:
+    """Parse JSON or JSONC preserving exact decimal numbers, key order, and comment values."""
+    if strict:
+        from decimal import Decimal
+
+        return json.loads(source, object_pairs_hook=_unique_object, parse_float=Decimal), []
+    from decimal import Decimal
+    import json5
+    from json5.loader import ModelLoader
+
+    doc = json5.loads(source, loader=ModelLoader())
+    comments = [getattr(c, "value", str(c)) for c in _collect_comments(doc)]
+    data = json5.loads(source, object_pairs_hook=_unique_object, parse_float=Decimal)
+    return data, comments
+
+
 class JsonSettings:
     """Edit only new objects, fields, or array items, preserving source tokens."""
 
@@ -169,6 +218,33 @@ class JsonSettings:
         data[key] = desired
         self.changed = True
 
+    def _preserve_removed_comments(self, model: Any, index: int, comments: list[Any]) -> None:
+        if not comments:
+            return
+        ending = "\r\n" if "\r\n" in self.source else "\n"
+        if hasattr(model, "keys"):
+            if not model.keys:
+                model.leading_wsc = _with_comments(getattr(model, "leading_wsc", []), comments, ending)
+            elif index < len(model.keys):
+                model.keys[index].wsc_before = _with_comments([], comments, ending) + list(
+                    model.keys[index].wsc_before
+                )
+            else:
+                model.values[-1].wsc_after = _with_comments(
+                    _kept_comments(model.values[-1].wsc_after), comments, ending
+                )
+        else:
+            if not model.values:
+                model.leading_wsc = _with_comments(getattr(model, "leading_wsc", []), comments, ending)
+            elif index < len(model.values):
+                model.values[index].wsc_before = _with_comments([], comments, ending) + list(
+                    model.values[index].wsc_before
+                )
+            else:
+                model.values[-1].wsc_after = _with_comments(
+                    _kept_comments(model.values[-1].wsc_after), comments, ending
+                )
+
     def remove(self, keys: tuple[str, ...]) -> None:
         """Delete a field the binding wrote earlier, keeping the surrounding source tokens."""
         data, model = self.data, None if self.new else self.document.value
@@ -186,29 +262,18 @@ class JsonSettings:
             if index is None:
                 raise BindingError(f"could not locate JSON setting {'.'.join(keys)} in the source")
             removed_key, removed = model.keys[index], model.values[index]
+            comments = _collect_comments(removed_key) + _collect_comments(removed)
             del model.keys[index], model.values[index]
-            if model.keys and index == len(model.keys) and model.trailing_comma is None:
+            if model.keys and index == len(model.keys) and model.trailing_comma is None and not comments:
                 model.values[-1].wsc_after = _kept_comments(model.values[-1].wsc_after) + removed.wsc_after
             if not model.keys:
                 model.trailing_comma = None
-                comments = (
-                    _kept_comments(removed_key.wsc_before)
-                    + _kept_comments(getattr(removed, "leading_wsc", []))
-                    + _kept_comments(removed.wsc_after)
-                )
-                if comments:
-                    leading = list(model.leading_wsc)
-                    if not leading or not (isinstance(leading[-1], str) and leading[-1].endswith("\n")):
-                        leading.append("\n")
-                    for comment in comments:
-                        leading.append(comment)
-                        leading.append("\n")
-                    model.leading_wsc = leading
+            self._preserve_removed_comments(model, index, comments)
         del data[key]
         self.changed = True
 
     def has_comments(self, keys: tuple[str, ...]) -> bool:
-        """True if an empty JSONC object or array node still carries comment tokens."""
+        """True if an empty JSONC object or array node still carries comment tokens inside it."""
         if self.new or self.strict:
             return False
         node: Any = self.document.value
@@ -228,11 +293,13 @@ class JsonSettings:
         if model is not None:
             array = self._field(model, keys[-1])
             removed = array.values[index]
+            comments = _collect_comments(removed)
             del array.values[index]
-            if array.values and index == len(array.values) and array.trailing_comma is None:
+            if array.values and index == len(array.values) and array.trailing_comma is None and not comments:
                 array.values[-1].wsc_after = _kept_comments(array.values[-1].wsc_after) + removed.wsc_after
             if not array.values:
                 array.trailing_comma = None
+            self._preserve_removed_comments(array, index, comments)
         del values[index]
         self.changed = True
 

@@ -234,10 +234,32 @@ def save_json(path: Path, value) -> None:
     write(path, {"kind": "file", "data": base64.b64encode(data).decode(), "mode": 0o600})
 
 
+_CLEANUP_MARKER = b"cleanup"
+
+
+def is_cleanup_marked(state: Path) -> bool:
+    """True when installer.lock carries the uninstall cleanup marker written before metadata deletion."""
+    lock_path = state / "installer.lock"
+    try:
+        with lock_path.open("rb") as stream:
+            stream.seek(1)
+            return stream.read(len(_CLEANUP_MARKER)) == _CLEANUP_MARKER
+    except OSError:
+        return False
+
+
 class _StateLock:
     def __init__(self, state: Path, file):
         self.state = state
         self._file = file
+
+    def mark_cleanup(self) -> None:
+        """Persist a cleanup marker after byte 0 so a hard kill before rmdir remains retryable."""
+        self._file.seek(1)
+        self._file.write(_CLEANUP_MARKER)
+        self._file.truncate(1 + len(_CLEANUP_MARKER))
+        self._file.flush()
+        os.fsync(self._file.fileno())
 
     def remove_dir(self) -> None:
         lock_path = self.state / "installer.lock"
@@ -549,8 +571,7 @@ def differences(mutations, current: dict, *, conflicts: list[dict] | None = None
         record_changed = claims is not None and (
             (owned is None and not _unclaimed(claims)) or owned is not None and (
                 owned.get("claims") != claims or owned.get("format") != mutation.fmt
-                or owned.get("routes") != list(mutation.routes)
-                or (origin is not None and owned.get("origin") != origin)))
+                or owned.get("routes") != list(mutation.routes)))
         if claims is None and owned is not None and owned.get("routes") != list(mutation.routes):
             record_changed = True
         if proposed != original or record_changed:
@@ -631,6 +652,9 @@ def recover(state: Path) -> bool:
                 continue
             if (backup.exists() or is_link(backup)) and snapshot(backup) == change["before"] and snapshot(Path(path_str)) == change["current"]:
                 _remove_entry(backup)
+        failures = prune_dirs(journal.get("prune_dirs", []), state)
+        if failures:
+            raise Conflict("\n".join(failures))
     else:
         for path_str, change in changes.items():
             path = Path(path_str)
@@ -691,13 +715,16 @@ def recover(state: Path) -> bool:
                     write(path, change["before"], backup=backup, stage_dir=stage_dir)
                 else:
                     write(path, change["before"], stage_dir=stage_dir)
-        prune_dirs(journal.get("created_dirs", []), state)
+        failures = prune_dirs(journal.get("created_dirs", []), state)
+        if failures:
+            raise Conflict("\n".join(failures))
     journal_path.unlink()
     return True
 
 
-def commit(state: Path, changes: dict, result: dict) -> None:
-    if not changes:
+def commit(state: Path, changes: dict, result: dict, *, prune_after: list[str] | None = None) -> None:
+    prune_list = list(prune_after or [])
+    if not changes and not prune_list:
         save_json(state / "installation.json", result)
         return
     copy_children = _index_copy_children(changes)
@@ -737,6 +764,8 @@ def commit(state: Path, changes: dict, result: dict) -> None:
         merged_dirs = list(dict.fromkeys([*result["created_dirs"], *newly_created]))
         result = {**result, "created_dirs": merged_dirs}
     journal = {"tx_id": tx_id, "changes": changes, "result": result, "created_dirs": newly_created}
+    if prune_list:
+        journal["prune_dirs"] = prune_list
     if backups:
         journal["backups"] = {key: str(value) for key, value in backups.items()}
     if staging:
@@ -754,10 +783,17 @@ def commit(state: Path, changes: dict, result: dict) -> None:
     except (OSError, ValueError):
         recover(state)
         raise
+    if prune_list:
+        failures = prune_dirs(prune_list, state)
+        if failures:
+            raise Conflict("\n".join(failures))
     (state / "pending.json").unlink()
 
 
-def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: Path, routes: dict) -> dict:
+def history(
+    prior: dict, changes: dict, *, checkout: str, revision: str, root: Path, routes: dict,
+    mutations=None,
+) -> dict:
     owned = prior.get("owned", {}).copy()
     has_retired_origins = "retired_origins" in prior
     retired_origins = {
@@ -798,6 +834,17 @@ def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: P
             owned.pop(path, None)
         else:
             owned[path] = {**change, "before": before}
+    if mutations is not None:
+        for mutation in mutations:
+            path = str(mutation.path)
+            origin = getattr(mutation, "origin", None)
+            if path in changes or origin is None:
+                continue
+            if path in owned and "claims" in owned[path]:
+                if owned[path].get("origin") != origin:
+                    owned[path] = {**owned[path], "origin": origin}
+            elif path in retired_origins and retired_origins[path].get("origin") != origin:
+                retired_origins[path] = {**retired_origins[path], "origin": origin}
     has_created_dirs = "created_dirs" in prior or not prior.get("owned")
     prior_dirs = list(prior.get("created_dirs", []))
     previous = (
@@ -840,8 +887,8 @@ def restore(state: Path, installation: dict) -> None:
         if change["before"] != change["current"]
     }
     target = {key: value for key, value in prior.items() if key != "changes"} | {"previous": None}
-    commit(state, changes, target)
+    to_prune: list[str] = []
     if "created_dirs" in installation and "created_dirs" in prior:
         prior_set = set(prior["created_dirs"])
         to_prune = [d for d in installation["created_dirs"] if d not in prior_set]
-        prune_dirs(to_prune, state)
+    commit(state, changes, target, prune_after=to_prune)

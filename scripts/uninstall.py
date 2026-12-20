@@ -16,12 +16,13 @@ for _entry in (str(ROOT), str(ROOT / "scripts")):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
 
-from adapters.bindings import plan  # noqa: E402
+from adapters.bindings import plan, with_migrated_origins  # noqa: E402
 from harness import LIVE_PATHS, REVISION  # noqa: E402
 from transactions import (  # noqa: E402
     Conflict,
     commit,
     differences,
+    is_cleanup_marked,
     is_link,
     load_json,
     locked,
@@ -190,7 +191,7 @@ def plan_uninstall(
     cleanup_pending: bool = False,
 ) -> tuple[dict, dict, list[dict], list[str], bool]:
     """Compute (changes, result_record, kept, notes, remove_state_dir) without modifying disk."""
-    previous = installation.get("owned", {})
+    previous = with_migrated_origins(installation)
     retired_origins = installation.get("retired_origins") or {}
     kept: list[dict] = []
     notes: list[str] = []
@@ -295,6 +296,7 @@ def _cleanup_state_locked(state: Path, lock) -> None:
             shutil.rmtree(child)
         else:
             child.unlink()
+    lock.mark_cleanup()
     recovery = {
         path: snapshot(path)
         for path in (state / "bindings.json", pending_path, state / "installation.json")
@@ -302,8 +304,8 @@ def _cleanup_state_locked(state: Path, lock) -> None:
     }
     try:
         (state / "bindings.json").unlink(missing_ok=True)
-        pending_path.unlink(missing_ok=True)
         (state / "installation.json").unlink(missing_ok=True)
+        pending_path.unlink(missing_ok=True)
         lock.remove_dir()
     except OSError:
         for path, snap in recovery.items():
@@ -320,6 +322,37 @@ def _cleanup_state_locked(state: Path, lock) -> None:
         raise
 
 
+def _cleanup_report(state: Path, notes: list[str], *, applied: bool) -> dict:
+    return {
+        "remove": [],
+        "restore": [],
+        "update": [],
+        "kept": [],
+        "remove_state_dir": str(state),
+        "notes": notes,
+        "applied": applied,
+    }
+
+
+def _finish_marked_cleanup(state: Path, lock, pending_path: Path) -> int:
+    remaining = [
+        p for p in sorted(state.iterdir())
+        if p.name not in CONTROL_FILES
+    ]
+    if remaining:
+        raise Conflict(
+            f"Interrupted uninstall left unexpected path(s) in {state}: "
+            + ", ".join(str(p) for p in remaining)
+        )
+    lock.mark_cleanup()
+    (state / "bindings.json").unlink(missing_ok=True)
+    (state / "installation.json").unlink(missing_ok=True)
+    pending_path.unlink(missing_ok=True)
+    lock.remove_dir()
+    print(json.dumps(_cleanup_report(state, ["Resumed interrupted state-folder cleanup."], applied=True), indent=2))
+    return 0
+
+
 def run(state: Path, apply: bool) -> int:
     pending_path = state / "pending.json"
     record_path = state / "installation.json"
@@ -330,6 +363,9 @@ def run(state: Path, apply: bool) -> int:
                 raise Conflict("An interrupted uninstall is waiting to remove the state folder. "
                                "Re-run with --apply to finish.")
             raise Conflict("An interrupted change is pending. Re-run with --apply at a quiet boundary.")
+        if is_cleanup_marked(state):
+            raise Conflict("An interrupted uninstall is waiting to remove the state folder. "
+                           "Re-run with --apply to finish.")
         if not record_path.exists():
             raise Conflict(f"No installation is recorded in {state}.")
         installation = load_json(record_path, {})
@@ -352,6 +388,8 @@ def run(state: Path, apply: bool) -> int:
             elif recover(state):
                 notes.append("Recovered an interrupted change.")
         if not record_path.exists():
+            if cleanup_pending or is_cleanup_marked(state):
+                return _finish_marked_cleanup(state, lock, pending_path)
             raise Conflict(f"No installation is recorded in {state}.")
         installation = load_json(record_path, {})
         changes, result, kept, plan_notes, remove_state = plan_uninstall(
