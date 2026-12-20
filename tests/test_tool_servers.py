@@ -47,6 +47,15 @@ class ToolServers(ClaimsCase):
         self.assertEqual(parsed["mcp_servers"]["openaiDeveloperDocs"]["url"], "https://developers.openai.com/mcp")
         self.assertTrue(any("mcp_servers.context7" in note for note in self.notes()))
 
+    def test_codex_with_an_explicit_parent_table_still_installs_and_says_what_it_skipped(self):
+        config = self.host / "config.toml"
+        config.write_text('[mcp_servers]\nbase = { command = "mine" }\n')
+        self.routes = [{"id": "codex", "provider": "codex", "settings": str(config), "tool_servers": True}]
+        self.apply()
+        parsed = tomllib.loads(config.read_text())
+        self.assertEqual(parsed["mcp_servers"]["base"], {"command": "mine"})
+        self.assertTrue(any("conflicts" in note for note in self.notes()))
+
     def test_antigravity_tool_file_is_filled_and_cleaned_on_retirement(self):
         tools = self.host / "mcp_config.json"
         tools.write_bytes(b"")

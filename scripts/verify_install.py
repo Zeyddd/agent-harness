@@ -6,7 +6,9 @@ import argparse
 import base64
 import json
 import re
+import shlex
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,11 +66,24 @@ def check_owned(path: Path, record: dict) -> str | None:
 FIX = "re-run the install to put it back"
 
 
+def missing_launch_files(keys: list, value) -> list[str]:
+    if keys[-1:] != ["launchArgs"] or not isinstance(value, str):
+        return []
+    try:
+        words = shlex.split(value)
+    except ValueError:
+        return []
+    return [f"launch argument {'.'.join(keys)} names {word}, which is missing; {FIX}"
+            for flag, word in zip(words, words[1:])
+            if flag == "--append-system-prompt-file" and not Path(word).exists()]
+
+
 def check_claims(path: Path, record: dict) -> tuple[list[str], list[str]]:
     """Return (problems, keys you changed since the install). A missing item the install enforces is a problem."""
     claims = record["claims"]
     if not path.exists():
-        return ["file is missing"], []
+        active = any(claims.get(kind) for kind in ("values", "items", "blocks"))
+        return (["file is missing"] if active else []), []
     problems, yours = [], []
     if record["format"] == "json":
         try:
@@ -76,7 +91,9 @@ def check_claims(path: Path, record: dict) -> tuple[list[str], list[str]]:
         except (ValueError, ImportError) as error:
             return [f"cannot be read ({type(error).__name__})"], []
         for key, value in claims["values"].items():
-            if not same(lookup(data, json.loads(key)), value):
+            if same(lookup(data, json.loads(key)), value):
+                problems.extend(missing_launch_files(json.loads(key), value))
+            else:
                 if key in claims.get("required", []):
                     problems.append(f"required entry {'.'.join(json.loads(key))} is missing or changed; {FIX}")
                 else:
@@ -92,6 +109,11 @@ def check_claims(path: Path, record: dict) -> tuple[list[str], list[str]]:
                 yours.append(f"{'.'.join(json.loads(key))} ({len(missing) - len(lost)} harness items removed)")
     else:
         text = path.read_text(encoding="utf-8")
+        if path.suffix.lower() == ".toml":
+            try:
+                tomllib.loads(text)
+            except tomllib.TOMLDecodeError:
+                problems.append("is not valid TOML")
         for start, body in claims["blocks"].items():
             try:
                 _, live, _ = split_block(text, start, start.replace("BEGIN", "END", 1))
@@ -109,7 +131,11 @@ def check_claims(path: Path, record: dict) -> tuple[list[str], list[str]]:
 
 ROLE_SOURCES = {
     "partner": ("partner",),
+    "quick_code": ("quick_code", "primary"),
+    "quick_non_code": ("quick_non_code", "primary"),
     "implementation": ("implementation", "primary"),
+    "verification": ("verification", "primary"),
+    "long_running": ("long_running", "primary"),
     "review": ("review", "default"),
     "high_stakes_review": ("long_running", "on_request_only"),
     "long_running_backup": ("long_running", "backup"),
@@ -143,6 +169,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"No installation is recorded in {args.state}.")
         return 1
     installation = json.loads(record_path.read_text(encoding="utf-8"))
+    if not installation.get("root"):
+        print(f"No installation is recorded in {args.state}.")
+        return 1
     release = Path(installation["root"])
     failures: list[str] = []
     notes: list[str] = []

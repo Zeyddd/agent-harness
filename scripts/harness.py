@@ -147,7 +147,7 @@ def apply_revision(state: Path, args: argparse.Namespace) -> None:
                 "affected_routes": sorted(affected),
                 "planned_paths": list(changes),
                 "notes": notes,
-                "applied": bool(args.apply and routes),
+                "apply_requested": bool(args.apply and routes),
             }, indent=2))
             if not args.apply or not routes:
                 return
@@ -164,7 +164,14 @@ def apply_revision(state: Path, args: argparse.Namespace) -> None:
                 root=live_root, routes=applied_routes,
             )
             commit(state, changes, result)
-            prune_releases(state, result)
+            try:
+                prune_releases(state, result)
+                cleanup_error = None
+            except OSError as error:
+                cleanup_error = str(error)
+            print(json.dumps({"revision": revision, "applied": True}))
+            if cleanup_error:
+                print(f"Old releases were not pruned: {cleanup_error}", file=sys.stderr)
             print("Refresh affected provider sessions at a quiet boundary; preserve their conversations.")
 
 

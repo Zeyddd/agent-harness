@@ -94,8 +94,10 @@ class JsonSettings:
                 raise ImportError("a different json-five version is installed")
         except ImportError as error:
             target = INSTALLER_DEPS or "<state>/installer-deps"
-            raise BindingError("existing JSON settings need the pinned parser. Run: "
-                               f'python -m pip install --target "{target}" -r adapters/requirements-jsonc.txt') from error
+            raise BindingError("existing JSON settings need the pinned parser. Install it into a new folder, then swap it in: "
+                               f'python -m pip install --target "{target}.new" -r adapters/requirements-jsonc.txt '
+                               f'&& {{ [ ! -e "{target}" ] || {{ rm -r "{target}.old" 2>/dev/null; mv "{target}" "{target}.old"; }}; }} '
+                               f'&& {{ mv "{target}.new" "{target}" || {{ mv "{target}.old" "{target}" 2>/dev/null; false; }}; }}') from error
         self.parser = json5
         self.model_loader = ModelLoader
         self.dumper = ModelDumper

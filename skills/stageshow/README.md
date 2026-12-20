@@ -5,10 +5,13 @@ motion design. Start with `SKILL.md`; follow its links for the task at hand.
 
 ## Preview
 
-Requires Node 20.19 or later. From this folder:
+Requires Node 20.19 or later. The installed skill folder is part of a read-only release; copy it to a working folder first and run everything there:
 
 ```sh
-npm install
+work="$(mktemp -d "$HOME/stageshow-work.XXXXXX")" &&
+cp -R "<this skill folder>/." "$work/" &&
+cd "$work" &&
+npm install &&
 npm run dev
 ```
 
