@@ -86,7 +86,7 @@ The command guard refuses destructive deletes, `git reset --hard`, `curl | sh`, 
 
 The push guard is off until you add `merge_guard` to `bindings.json` ([how](OPERATING.md#guard-pushes-and-merges)). The installer only touches the values and blocks it wrote. Anything else in those files is yours and stays as it is ([docs/ownership.md](docs/ownership.md)).
 
-**Doc servers.** Context7 (Claude, Codex, Antigravity) and OpenAI developer docs (Codex) are remote MCP services. Each receives the library name and the question your agent looks up. To turn them off, set `"tool_servers": false` on a route in your `bindings.json`, then run `harness.py install --apply`.
+**Doc servers.** Context7 (Claude, Codex, Antigravity) and OpenAI developer docs (Codex) are remote MCP services. Each receives the library name and the question your agent looks up. To turn them off, set `"tool_servers": false` on a route in your `bindings.json`, then run `python3 scripts/harness.py install --apply` from the checkout.
 
 **Undo.**
 
@@ -163,11 +163,15 @@ On Linux the state folder is `~/.local/state/agent-harness`. Add `--native codex
 ## Update
 
 ```sh
-git pull
+git pull --ff-only &&
 python3 scripts/harness.py install --apply
 ```
 
-Your own commits, such as a policy edit, are kept.
+On Windows, run this in Git Bash (shipped with Git for Windows).
+
+If `git pull --ff-only` fails because of divergent local commits, rebase or merge them onto the upstream branch, then retry.
+
+`install` always uses the checkout's `HEAD` with that checkout's own installer, so your own commits (such as a policy edit) are kept. Run `python3 scripts/harness.py install` first to preview the changes.
 
 ## Licence, contributing, security
 
