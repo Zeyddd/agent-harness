@@ -22,7 +22,10 @@ def antigravity_rule_path(path: Path) -> str:
 
 
 def claimed(mutation: Mutation) -> dict[str, dict]:
-    return {str(mutation.path): {"routes": list(mutation.routes), "format": mutation.fmt, "claims": mutation.claims}}
+    record = {"routes": list(mutation.routes), "format": mutation.fmt, "claims": mutation.claims}
+    if mutation.origin is not None:
+        record["origin"] = mutation.origin
+    return {str(mutation.path): record}
 
 
 def snapshot(content: bytes) -> dict[str, str]:

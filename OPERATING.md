@@ -158,7 +158,7 @@ python3 scripts/harness.py forge --project example -- 'repos/example-org/example
 
 ## Guard pushes and merges
 
-Set `merge_guard` in `bindings.json` to turn this on; it is off without it. `restore` reverses everything the installer writes for it.
+Set `merge_guard` in `bindings.json` to turn this on; it is off without it. `restore` reverses only the most recent install; `uninstall` removes everything the harness owns (including `merge_guard` across earlier installs) and its state folder.
 
 ```json
 {"merge_guard": {"git_config": "/home/you/.gitconfig", "git_hook": "auto"}}
@@ -244,7 +244,7 @@ python3 scripts/harness.py restore --apply
 
 - Run from the matching harness revision when it changes the adapter code. `--checkout` can point at the canonical Git checkout when you run a separately staged installer script. Keep the pinned parser path available if the change touches existing JSON or JSONC.
 - Updates fetch on request and stage committed content apart from live provider files. Apply waits for affected task boundaries. A diverging local edit is kept and its path reported. `restore` checks for intervening changes. The journal recovers interrupted updates, stopping on a local edit to a target file.
-- `uninstall` removes everything the harness owns (restoring files it changed and removing its blocks and settings from shared files), leaves and lists any owned path you edited, and removes the state folder last if everything succeeded. Without `--apply` it only previews.
+- `uninstall` removes everything the harness owns (restoring files it changed, removing its blocks and settings from shared files, and removing empty directories it created), leaves and lists any owned path or setting you edited, and keeps the state folder if any installed release or file inside state was modified or still holds content. Without `--apply` it only previews. State cleanup runs under the installer lock and removes the recovery records last so a failed cleanup can be retried.
 - After changed startup guidance or settings, refresh affected native sessions at a quiet boundary, keep their conversations, and confirm the loaded guidance.
 - T3 is not pinned. Update it only with the user's yes, then run [After a T3 update](#after-a-t3-update).
 - The installer restores only files it owns. Recover project work and provider histories from your own backup into an isolated directory and bring back only what you need. Keep backups and keys outside Git.

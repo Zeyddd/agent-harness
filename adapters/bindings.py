@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import copy
 import json
 import os
 import re
@@ -10,6 +12,7 @@ import stat
 import sys
 import tomllib
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -64,11 +67,13 @@ class Mutation:
     link: Path | None = None
     mode: int | None = None
     # Shared files: the bytes the change was planned from, the installer's claims (docs/ownership.md),
-    # the record format, and notes about settings that were not applied.
+    # the record format, pre-install origin facts for uninstall, and notes/kept entries.
     basis: bytes | None = None
     claims: dict[str, Any] | None = None
     fmt: str | None = None
     notes: tuple[str, ...] = ()
+    origin: dict[str, Any] | None = None
+    kept: tuple[dict[str, str], ...] = ()
 
 
 def _absolute(value: Any, name: str) -> Path:
@@ -355,24 +360,100 @@ def _prior_claims(path: Path, previous: dict[str, dict[str, Any]]) -> dict[str, 
     return record.get("claims", {})
 
 
+def _origin_snapshot(path: Path, basis: bytes | None) -> dict[str, Any]:
+    if basis is None:
+        return {"kind": "missing"}
+    mode = path.stat().st_mode
+    if os.name == "nt":
+        file_mode = 0o644 if mode & stat.S_IWRITE else 0o444
+    else:
+        file_mode = stat.S_IMODE(mode)
+    return {"kind": "file", "data": base64.b64encode(basis).decode("ascii"), "mode": file_mode}
+
+
+def _same_json_bytes_meaning(left: str, right: str) -> bool:
+    left_dec = json.loads(left, parse_float=Decimal)
+    right_dec = json.loads(right, parse_float=Decimal)
+    if left_dec != right_dec:
+        return False
+    if json.dumps(left_dec, sort_keys=False, default=str) != json.dumps(right_dec, sort_keys=False, default=str):
+        return False
+    return json.dumps(json.loads(left), sort_keys=False) == json.dumps(json.loads(right), sort_keys=False)
+
+
 class _JsonClaims:
     """Values and array items the installer owns in another program's JSON settings file."""
 
     def __init__(self, path: Path, previous: dict[str, dict[str, Any]]):
+        record = previous.get(str(path))
         prior = _prior_claims(path, previous)
         self.path = path
         self.live = _read(path)
         self.basis = self.live.encode("utf-8") if path.exists() else None
         self.editor = JsonSettings(self.live, path)
+        self.initial_data = copy.deepcopy(self.editor.data)
+        self.prior_record = record
+        self.prior_claims: dict[str, Any] = dict(prior)
         self.prior_values: dict[str, Any] = dict(prior.get("values", {}))
         self.prior_items: dict[str, list[Any]] = {key: list(items) for key, items in prior.get("items", {}).items()}
+        self.prior_enforced: dict[str, list[Any]] = {
+            key: list(items) for key, items in prior.get("enforced", {}).items()
+        }
+        self.prior_preexisting: dict[str, list[Any]] = {
+            key: list(items) for key, items in prior.get("preexisting", {}).items()
+        }
+        self.prior_origin: dict[str, Any] | None = (
+            copy.deepcopy(record["origin"]) if record and "origin" in record else None
+        )
+        self.existing_containers: set[str] = (
+            set(self.prior_origin.get("existing_containers", [])) if self.prior_origin else set()
+        )
         self.released = set(prior.get("released", []))
         self.values: dict[str, Any] = {}
         self.items: dict[str, list[Any]] = {}
         self.enforced: dict[str, list[Any]] = {}
+        self.preexisting: dict[str, list[Any]] = {}
         self.wanted: set[str] = set()
         self.required: set[str] = set()
         self.notes: list[str] = []
+        self.kept: list[dict[str, str]] = []
+
+    def _prefix_claimed(self, prefix: tuple[str, ...]) -> bool:
+        for key in (*self.prior_values, *self.prior_items):
+            keys = tuple(json.loads(key))
+            if len(keys) >= len(prefix) and keys[:len(prefix)] == prefix:
+                return True
+        return False
+
+    def _record_existing_containers(self, keys: tuple[str, ...]) -> None:
+        for depth in range(1, len(keys) + 1):
+            prefix = keys[:depth]
+            if self._prefix_claimed(prefix):
+                continue
+            node: Any = self.initial_data
+            found = True
+            for part in prefix:
+                if not isinstance(node, dict) or part not in node:
+                    found = False
+                    break
+                node = node[part]
+            if found and isinstance(node, (dict, list)):
+                self.existing_containers.add(json.dumps(list(prefix)))
+
+    def _prune_empty_parents(self, parent_keys: tuple[str, ...]) -> None:
+        while parent_keys:
+            if json.dumps(list(parent_keys)) in self.existing_containers:
+                return
+            node = self.editor.data
+            for part in parent_keys:
+                if not isinstance(node, dict) or part not in node:
+                    return
+                node = node[part]
+            if isinstance(node, (dict, list)) and not node:
+                self.editor.remove(parent_keys)
+                parent_keys = parent_keys[:-1]
+            else:
+                break
 
     @property
     def data(self) -> dict[str, Any]:
@@ -393,6 +474,7 @@ class _JsonClaims:
 
     def value(self, keys: tuple[str, ...], desired: Any, *, required: bool = False) -> None:
         """Claim one value. A required value is never released: if it vanished or changed, it is written back."""
+        self._record_existing_containers(keys[:-1])
         key = json.dumps(list(keys))
         self.wanted.add(key)
         live = self.get(keys)
@@ -430,6 +512,7 @@ class _JsonClaims:
         """Claim desired items; an item in enforced is added back whenever it is missing.
 
         enforced_as names what such an item is and how to stop it, for the note."""
+        self._record_existing_containers(keys)
         key = json.dumps(list(keys))
         enforced = enforced or []
         self.wanted.add(key)
@@ -437,20 +520,26 @@ class _JsonClaims:
         if live is not _MISSING and not isinstance(live, list):
             raise BindingError(f"existing {_shown(keys)} in {self.path} must be an array")
         prior = self.prior_items.get(key, [])
+        prior_pre = self.prior_preexisting.get(key, [])
         prior_released = set(self.released)
         for item in prior:
+            if any(_same(item, prev) for prev in prior_pre):
+                continue
             if not any(_same(item, wanted) for wanted in desired):
                 self._drop(keys, item)
         present = self.get(keys)
         present = [] if present is _MISSING else present
-        claimed, missing = [], []
+        claimed, missing, preexisting = [], [], []
         for item in desired:
             mark = f"item:{key}:{json.dumps(item, sort_keys=True)}"
             ours = any(_same(item, earlier) for earlier in prior)
+            was_pre = any(_same(item, prev) for prev in prior_pre)
             if any(_same(item, existing) for existing in present):
                 if ours or any(_same(item, rule) for rule in enforced):
                     self.released.discard(mark)
                     claimed.append(item)
+                    if not ours or was_pre:
+                        preexisting.append(item)
             elif any(_same(item, rule) for rule in enforced):
                 self.released.discard(mark)
                 missing.append(item)
@@ -474,6 +563,9 @@ class _JsonClaims:
         kept = [item for item in claimed if any(_same(item, rule) for rule in enforced)]
         if kept:
             self.enforced[key] = kept
+        pre_kept = [item for item in preexisting if any(_same(item, rule) for rule in enforced)]
+        if pre_kept:
+            self.preexisting[key] = pre_kept
 
     def _drop(self, keys: tuple[str, ...], item: Any) -> None:
         live = self.get(keys)
@@ -482,16 +574,70 @@ class _JsonClaims:
             if index is not None:
                 self.editor.remove_item(keys, index)
 
-    def finish(self, route: str) -> Mutation:
+    def finish(self, route: str, *, uninstall: bool = False) -> Mutation:
+        if uninstall and self.basis is None:
+            if any(self.prior_claims.get(kind) for kind in ("values", "items", "blocks")):
+                self.kept.append({"path": str(self.path), "reason": "already removed"})
+            claims = {"values": {}, "items": {}, "blocks": {}, "released": []}
+            return Mutation(self.path, (route,), content=None, basis=None, claims=claims, fmt="json",
+                            notes=tuple(self.notes), kept=tuple(self.kept))
+        removed_any = False
         for key, prior in self.prior_values.items():
             if key not in self.wanted:
                 keys = tuple(json.loads(key))
-                if _same(self.get(keys), prior):
+                live = self.get(keys)
+                if _same(live, prior):
                     self.editor.remove(keys)
+                    removed_any = True
+                    if uninstall and self.prior_origin is not None:
+                        self._prune_empty_parents(keys[:-1])
+                elif uninstall and live is not _MISSING:
+                    self.kept.append({"path": str(self.path), "reason": f"{_shown(keys)} changed since install"})
+        has_preexisting_info = "preexisting" in self.prior_claims
         for key, prior in self.prior_items.items():
             if key not in self.wanted:
+                keys = tuple(json.loads(key))
+                live = self.get(keys)
+                if live is _MISSING:
+                    continue
+                if not isinstance(live, list):
+                    if uninstall:
+                        self.kept.append({"path": str(self.path), "reason": f"{_shown(keys)} is no longer an array"})
+                    continue
+                enforced_items = self.prior_enforced.get(key, [])
+                preexisting_items = self.prior_preexisting.get(key, [])
+                removed_from_array = False
                 for item in prior:
-                    self._drop(tuple(json.loads(key)), item)
+                    mark = f"item:{key}:{json.dumps(item, sort_keys=True)}"
+                    is_enforced = any(_same(item, rule) for rule in enforced_items)
+                    is_preexisting = any(_same(item, rule) for rule in preexisting_items)
+                    live = self.get(keys)
+                    index = next((i for i, existing in enumerate(live) if _same(existing, item)), None)
+                    if is_preexisting:
+                        if uninstall and index is not None:
+                            self.kept.append({"path": str(self.path),
+                                              "reason": f"{_shown(keys)} item existed before install"})
+                        continue
+                    if uninstall and is_enforced and not has_preexisting_info:
+                        if index is not None:
+                            self.kept.append({
+                                "path": str(self.path),
+                                "reason": f"{_shown(keys)} enforced item may have existed before install (older record)",
+                            })
+                        continue
+                    if index is not None:
+                        self.editor.remove_item(keys, index)
+                        removed_any = True
+                        removed_from_array = True
+                    elif uninstall and mark not in self.released:
+                        self.kept.append({
+                            "path": str(self.path),
+                            "reason": f"{_shown(keys)} entry no longer matches since install (edited or removed)",
+                        })
+                if (uninstall and removed_from_array and not self.get(keys)
+                        and self.prior_origin is not None and key not in self.existing_containers):
+                    self.editor.remove(keys)
+                    self._prune_empty_parents(keys[:-1])
         # A release lasts as long as the file stays bound, even if one field is briefly unbound.
         released = sorted(self.released) if self.wanted else []
         claims = {"values": self.values, "items": self.items, "blocks": {}, "released": released}
@@ -499,9 +645,42 @@ class _JsonClaims:
             claims["required"] = sorted(self.required)
         if self.enforced:
             claims["enforced"] = self.enforced
+            claims["preexisting"] = self.preexisting
+        if uninstall:
+            if self.prior_origin is not None:
+                before = self.prior_origin.get("before", {"kind": "missing"})
+                if before["kind"] == "missing":
+                    content_bytes = (
+                        None if removed_any and not self.editor.data
+                        else self.editor.render().encode("utf-8") if self.editor.changed
+                        else self.basis
+                    )
+                else:
+                    before_bytes = base64.b64decode(before["data"])
+                    if self.editor.changed:
+                        rendered = self.editor.render()
+                        if self.editor.strict and _same_json_bytes_meaning(rendered, before_bytes.decode("utf-8")):
+                            content_bytes = before_bytes
+                        else:
+                            content_bytes = rendered.encode("utf-8")
+                    else:
+                        content_bytes = self.basis
+            else:
+                if removed_any and not self.editor.data:
+                    self.kept.append({"path": str(self.path), "reason": "no pre-install record; keeping empty file"})
+                content_bytes = self.editor.render().encode("utf-8") if self.editor.changed else self.basis
+            return Mutation(self.path, (route,), content=content_bytes, basis=self.basis, claims=claims,
+                            fmt="json", notes=tuple(self.notes), kept=tuple(self.kept))
+        origin = None
+        if self.prior_origin is not None:
+            origin = copy.deepcopy(self.prior_origin)
+            origin["existing_containers"] = sorted(self.existing_containers)
+        elif self.prior_record is None and (self.basis is not None or self.editor.changed):
+            origin = {"existed": self.basis is not None, "before": _origin_snapshot(self.path, self.basis)}
+            origin["existing_containers"] = sorted(self.existing_containers)
         content = None if self.basis is None and not self.editor.changed else self.editor.render()
         return Mutation(self.path, (route,), content=None if content is None else content.encode("utf-8"),
-                        basis=self.basis, claims=claims, fmt="json", notes=tuple(self.notes))
+                        basis=self.basis, claims=claims, fmt="json", notes=tuple(self.notes), origin=origin)
 
 
 def _same_lines(live: str | None, recorded: str) -> bool:
@@ -513,18 +692,24 @@ class _TextClaims:
     """Marked blocks the installer owns in a text file it shares with the user."""
 
     def __init__(self, path: Path, previous: dict[str, dict[str, Any]]):
+        record = previous.get(str(path))
         prior = _prior_claims(path, previous)
         self.path = path
         self.live = _read(path)
         self.basis = self.live.encode("utf-8") if path.exists() else None
         self.text = self.live
         self.newline = "\r\n" if "\r\n" in self.live else "\n"
+        self.prior_record = record
         self.prior: dict[str, str] = dict(prior.get("blocks", {}))
+        self.prior_origin: dict[str, Any] | None = (
+            copy.deepcopy(record["origin"]) if record and "origin" in record else None
+        )
         self.released = set(prior.get("released", []))
         self.blocks: dict[str, str] = {}
         self.required: set[str] = set()
         self.wanted: set[str] = set()
         self.notes: list[str] = []
+        self.kept: list[dict[str, str]] = []
 
     def user_text(self) -> str:
         """The live text without the installer's own unchanged blocks."""
@@ -598,12 +783,24 @@ class _TextClaims:
             self.text = text + managed
         self.blocks[start] = body
 
-    def finish(self, route: str) -> Mutation:
+    def finish(self, route: str, *, uninstall: bool = False) -> Mutation:
+        if uninstall and self.basis is None:
+            if self.prior:
+                self.kept.append({"path": str(self.path), "reason": "already removed"})
+            claims = {"values": {}, "items": {}, "blocks": {}, "released": []}
+            return Mutation(self.path, (route,), content=None, basis=None, claims=claims, fmt="text",
+                            notes=tuple(self.notes), kept=tuple(self.kept))
+        removed_any = False
         for start, body in self.prior.items():
             if start not in self.wanted:
                 head, live_body, tail = split_block(self.text, start, start.replace("BEGIN", "END", 1))
+                if live_body is None:
+                    continue
                 if _same_lines(live_body, body):
                     self.text = self._joined(head, tail)
+                    removed_any = True
+                elif uninstall:
+                    self.kept.append({"path": str(self.path), "reason": f"block {start!r} edited since install"})
         released = sorted(self.released) if self.wanted else []
         claims = {"values": {}, "items": {}, "blocks": self.blocks, "released": released}
         if self.required:
@@ -615,9 +812,42 @@ class _TextClaims:
         if self.path.suffix == ".toml":
             _check_toml_meaning(self.path, self.live, self.text, (*self.prior.values(), *self.blocks.values()),
                                 self.blocks.values())
+        if uninstall:
+            if removed_any:
+                if self.prior_origin is not None:
+                    before = self.prior_origin.get("before", {"kind": "missing"})
+                    if before["kind"] == "missing":
+                        content_bytes = None if not self.text else self.text.encode("utf-8")
+                    else:
+                        before_bytes = base64.b64decode(before["data"])
+                        before_text = before_bytes.decode("utf-8")
+                        if self.text == before_text or (
+                            not before_text.endswith(("\n", "\r"))
+                            and self.text.endswith(self.newline)
+                            and self.text[:-len(self.newline)] == before_text
+                        ):
+                            content_bytes = before_bytes
+                        else:
+                            content_bytes = self.text.encode("utf-8")
+                else:
+                    if not self.text:
+                        self.kept.append({"path": str(self.path),
+                                          "reason": "no pre-install record; keeping empty file"})
+                        content_bytes = b""
+                    else:
+                        content_bytes = self.text.encode("utf-8")
+            else:
+                content_bytes = self.basis
+            return Mutation(self.path, (route,), content=content_bytes, basis=self.basis, claims=claims,
+                            fmt="text", notes=tuple(self.notes), kept=tuple(self.kept))
+        origin = None
+        if self.prior_origin is not None:
+            origin = copy.deepcopy(self.prior_origin)
+        elif self.prior_record is None and (self.basis is not None or self.text):
+            origin = {"existed": self.basis is not None, "before": _origin_snapshot(self.path, self.basis)}
         content = None if self.basis is None and not self.text else self.text.encode("utf-8")
         return Mutation(self.path, (route,), content=content,
-                        basis=self.basis, claims=claims, fmt="text", notes=tuple(self.notes))
+                        basis=self.basis, claims=claims, fmt="text", notes=tuple(self.notes), origin=origin)
 
 
 def _parses(text: str) -> bool:
@@ -932,22 +1162,33 @@ def plan(
     previous: dict[str, dict[str, Any]] | None = None,
     *,
     live_root: Path | None = None,
+    uninstall: bool = False,
 ) -> list[Mutation]:
     """Plan only routes already bound by host observation and validate shared targets."""
-    revision = _absolute(revision_root, "staged source")
     state = _absolute(state_dir, "host state")
-    release = None if live_root is None else _absolute(live_root, "release folder")
-    # Shared files name the stable link, so a new release changes only where the link points.
-    live = revision if release is None else state / "active"
     previous = previous or {}
-    guard = binding_config.get("merge_guard")
-    if guard is not None and (not isinstance(guard, dict) or not set(guard) <= {"git_config", "git_hook"}):
-        raise BindingError("merge_guard accepts only git_config and git_hook")
     routes = binding_config.get("routes", [])
     if not isinstance(routes, list):
         raise BindingError("provider route inventory must be a list")
     if not routes:
-        return []
+        if not uninstall:
+            return []
+        retired: list[Mutation] = []
+        for location, record in previous.items():
+            path = Path(location)
+            if "claims" not in record:
+                continue
+            retiring = _JsonClaims(path, previous) if record.get("format") == "json" else _TextClaims(path, previous)
+            route_id = record["routes"][0] if record.get("routes") else "uninstall"
+            retired.append(replace(retiring.finish(route_id, uninstall=True), routes=tuple(record["routes"])))
+        return retired
+    revision = _absolute(revision_root, "staged source")
+    release = None if live_root is None else _absolute(live_root, "release folder")
+    # Shared files name the stable link, so a new release changes only where the link points.
+    live = revision if release is None else state / "active"
+    guard = binding_config.get("merge_guard")
+    if guard is not None and (not isinstance(guard, dict) or not set(guard) <= {"git_config", "git_hook"}):
+        raise BindingError("merge_guard accepts only git_config and git_hook")
     ids: set[str] = set()
     t3_instructions: dict[Path, list[str]] = {}
     full_policy_paths: set[Path] = set()

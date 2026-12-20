@@ -47,12 +47,19 @@ jobs:
           snap() {
             python -c 'import hashlib,json,os,sys
           r=sys.argv[1];o={}
+          is_link=lambda p: os.path.islink(p) or (hasattr(os.path,"isjunction") and os.path.isjunction(p))
           for d,n,f in os.walk(r):
-              n[:]=[x for x in n if "agent-harness" not in x]
-              for x in n+f:
-                  p=os.path.join(d,x)
-                  if os.path.islink(p): o[os.path.relpath(p,r)]=os.readlink(p)
-                  elif os.path.isfile(p): o[os.path.relpath(p,r)]=hashlib.sha256(open(p,"rb").read()).hexdigest()
+              kept=[]
+              for x in n:
+                  if "agent-harness" in x: continue
+                  p=os.path.join(d,x);rel=os.path.relpath(p,r)
+                  if is_link(p): o[rel]="link:"+os.readlink(p)
+                  else: o[rel]="dir";kept.append(x)
+              n[:]=kept
+              for x in f:
+                  p=os.path.join(d,x);rel=os.path.relpath(p,r)
+                  if is_link(p): o[rel]="link:"+os.readlink(p)
+                  elif os.path.isfile(p): o[rel]="file:"+hashlib.sha256(open(p,"rb").read()).hexdigest()
           print(json.dumps(o,sort_keys=True,indent=0))' "$H"
           }
           cycle() {

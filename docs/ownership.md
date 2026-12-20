@@ -33,7 +33,10 @@ In `installation.json`, a shared file's entry under `owned` is:
 - Keys of `values` and `items` are `json.dumps(list_of_path_keys)`.
 - `blocks` maps the `BEGIN` marker line to the exact body text between the markers.
 - `released` lists claims the user took over (see below): values by their key as above, single array items as `item:<path key>:<json.dumps(item, sort_keys=True)>`, blocks as `block:<BEGIN marker>`.
-- There are no `before` or `current` snapshots for shared files.
+- `preexisting` (present whenever `enforced` is set) records enforced array items that already existed in the file before the harness claimed them, so removing the guard or uninstalling leaves the user's own rules alone.
+- `origin` stores the file's pre-install existence, original bytes (mode and content), and any container key paths that existed before the harness wrote into them, kept across installs so `uninstall` can preserve pre-existing files (including `{}` and empty arrays) and original formatting even after subsequent installs.
+- Top-level `created_dirs` in `installation.json` records which directories outside the state folder the installer created, so `restore` and `uninstall` remove only harness-created empty directories.
+- There are no top-level `before` or `current` snapshots on shared-file claim records.
 
 ## Rules on every install
 
@@ -77,11 +80,13 @@ Every planned change can carry notes: plain sentences naming the file and the do
 
 ## Races and recovery
 
-Each shared-file change records the exact bytes it was planned from (or that the file was missing); if the file changed between planning and writing, the install stops and asks to run again. A file whose bytes would not change is not rewritten. A shared file is never deleted, and a missing one is not created when the harness has nothing to write in it. A record whose claims are all empty is the same as no record. Writes still go through the journal, so an interrupted install is recovered. `restore` is an explicit rollback: it returns every file changed by the last install to its exact earlier state, including removing a file that install created. Files whose bytes that install did not change are left alone, so later edits to them do not block the rollback.
+Each shared-file change records the exact bytes it was planned from (or that the file was missing); if the file changed between planning and writing, the install stops and asks to run again. A file whose bytes would not change is not rewritten. During normal installs and updates, a shared file is never deleted, and a missing one is not created when the harness has nothing to write in it. A record whose claims are all empty is the same as no record. Writes still go through the journal, so an interrupted install is recovered. `restore` is an explicit single-install rollback: it returns every file changed by the last install to its exact earlier state, including removing a file or empty directory that install created. Files whose bytes that install did not change are left alone, so later edits to them do not block the rollback.
 
-## Retirement
+## Retirement and uninstall
 
-When a route stops binding a shared file, the installer removes its unchanged claims from that file (values, items, blocks) and drops the record. A shared file is never deleted.
+When a route stops binding a shared file during an install or update, the installer removes its unchanged claims from that file (values, items, blocks), leaves pre-existing enforced items alone, and drops the record; the shared file is never deleted.
+
+`harness.py uninstall` reuses the same claim-retirement path with no routes and also deletes a shared file only when `origin` proves the harness created it and nothing remains in it. Pre-existing files (including `{}` and empty containers) and original formatting are preserved across multiple installs. Edited values, edited blocks, and claimed array entries that no longer match are kept and reported. For older records that lack `origin`, `preexisting`, or `created_dirs`, uninstall stays conservative: it keeps the item, file, or directory and reports it rather than deleting it. Before deleting the state folder, uninstall checks installed releases against their commit and verifies nothing unexpected or edited remains inside state (including text outside managed blocks in state instruction files). State removal runs under the installer lock and deletes the recovery records last, so a failed cleanup can always be retried.
 
 ## Stable release path
 

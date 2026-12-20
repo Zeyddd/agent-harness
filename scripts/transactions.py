@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import errno
 import json
 import os
 import secrets
@@ -22,6 +23,10 @@ def _file_mode(mode: int) -> int:
         # Windows chmod controls only the read-only attribute.
         return 0o644 if mode & stat.S_IWRITE else 0o444
     return stat.S_IMODE(mode)
+
+
+def is_link(path: Path) -> bool:
+    return path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction())
 
 
 def snapshot(path: Path) -> dict:
@@ -141,29 +146,93 @@ def _unclaimed(claims: dict) -> bool:
     return not any(claims.get(kind) for kind in ("values", "items", "blocks", "released"))
 
 
-def differences(mutations, current: dict):
+def _inside_state(path: Path, state: Path) -> bool:
+    resolved_state = state.resolve()
+    try:
+        return path.resolve().is_relative_to(resolved_state)
+    except OSError:
+        return Path(os.path.abspath(path)).is_relative_to(resolved_state)
+
+
+def _missing_dirs(changes: dict, state: Path) -> list[str]:
+    found: list[str] = []
+    seen: set[str] = set()
+    for location, change in changes.items():
+        if change["current"]["kind"] == "missing":
+            continue
+        missing: list[Path] = []
+        current = Path(location).parent
+        while current != current.parent and not current.exists() and not is_link(current):
+            if _inside_state(current, state):
+                break
+            missing.append(current)
+            current = current.parent
+        for directory in reversed(missing):
+            key = str(directory)
+            if key not in seen:
+                seen.add(key)
+                found.append(key)
+    return found
+
+
+def prune_dirs(dirs: list[str], state: Path) -> list[str]:
+    """Remove empty non-link directories recorded in dirs, deepest first; report unexpected failures."""
+    failures: list[str] = []
+    ordered = sorted(dict.fromkeys(dirs), key=lambda value: len(Path(value).parts), reverse=True)
+    for location in ordered:
+        directory = Path(location)
+        if _inside_state(directory, state) or is_link(directory):
+            continue
+        if not directory.exists():
+            continue
+        if not directory.is_dir():
+            continue
+        try:
+            directory.rmdir()
+        except OSError as error:
+            if error.errno in (errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST):
+                continue
+            if getattr(error, "winerror", None) == 145:
+                continue
+            failures.append(f"could not remove empty directory {location}: {error}")
+    return failures
+
+
+def differences(mutations, current: dict, *, conflicts: list[dict] | None = None):
     changes = {}
     for mutation in mutations:
         path = str(mutation.path)
         if path in changes:
             raise Conflict(f"Multiple planned changes for {path}")
-        original = snapshot(mutation.path)
+        try:
+            original = snapshot(mutation.path)
+        except Conflict as error:
+            if conflicts is None:
+                raise
+            conflicts.append({"path": path, "reason": str(error)})
+            continue
         owned = current.get(path)
         basis = getattr(mutation, "basis", None)
         claims = getattr(mutation, "claims", None)
+        origin = getattr(mutation, "origin", None)
         if (basis is not None or claims is not None) and _content(original) != basis:
             raise Conflict(f"File changed while the update was being planned; run it again: {path}")
         if claims is None and owned and "claims" in owned:
             raise Conflict(f"Ownership record and plan disagree about {path}")
         if claims is None and owned and original != owned["current"]:
-            raise Conflict(f"Managed file changed since the last apply: {path}")
+            if conflicts is None:
+                raise Conflict(f"Managed file changed since the last apply: {path}")
+            reason = "already removed" if original["kind"] == "missing" else "changed since install"
+            conflicts.append({"path": path, "reason": reason})
+            continue
         proposed = desired(mutation, original)
         if mutation.content is None and claims is not None and original["kind"] == "missing":
             proposed = original
         record_changed = claims is not None and (
             (owned is None and not _unclaimed(claims)) or owned is not None and (
                 owned.get("claims") != claims or owned.get("format") != mutation.fmt
-                or owned.get("routes") != list(mutation.routes)))
+                or owned.get("routes") != list(mutation.routes)
+                or (origin is not None and owned.get("origin") != origin)))
         if claims is None and owned is not None and owned.get("routes") != list(mutation.routes):
             record_changed = True
         if proposed != original or record_changed:
@@ -174,13 +243,25 @@ def differences(mutations, current: dict):
             }
             if claims is not None:
                 changes[path] |= {"claims": claims, "format": mutation.fmt}
+                if origin is not None:
+                    changes[path]["origin"] = origin
     planned = {str(mutation.path) for mutation in mutations}
     for path, owned in current.items():
         if path in planned or "claims" in owned:
             continue
-        observed = snapshot(Path(path))
+        try:
+            observed = snapshot(Path(path))
+        except Conflict as error:
+            if conflicts is None:
+                raise
+            conflicts.append({"path": path, "reason": str(error)})
+            continue
         if observed != owned["current"]:
-            raise Conflict(f"Managed file changed since the last apply: {path}")
+            if conflicts is None:
+                raise Conflict(f"Managed file changed since the last apply: {path}")
+            reason = "already removed" if observed["kind"] == "missing" else "changed since install"
+            conflicts.append({"path": path, "reason": reason})
+            continue
         if owned["before"] != observed:
             changes[path] = {
                 "before": observed,
@@ -195,6 +276,9 @@ def recover(state: Path) -> bool:
     journal = load_json(journal_path)
     if journal is None:
         return False
+    if journal.get("phase") == "cleanup":
+        raise Conflict("An interrupted uninstall is waiting to remove the state folder. "
+                       "Re-run harness.py uninstall --apply to finish.")
     if load_json(state / "installation.json") != journal["result"]:
         changes = journal["changes"]
         for path, change in changes.items():
@@ -203,6 +287,7 @@ def recover(state: Path) -> bool:
         for path, change in reversed(list(changes.items())):
             if snapshot(Path(path)) != change["before"]:
                 write(Path(path), change["before"])
+        prune_dirs(journal.get("created_dirs", []), state)
     journal_path.unlink()
     return True
 
@@ -214,7 +299,11 @@ def commit(state: Path, changes: dict, result: dict) -> None:
     for path, change in changes.items():
         if snapshot(Path(path)) != change["before"]:
             raise Conflict(f"File changed after planning: {path}")
-    save_json(state / "pending.json", {"changes": changes, "result": result})
+    newly_created = _missing_dirs(changes, state)
+    if "created_dirs" in result:
+        merged_dirs = list(dict.fromkeys([*result["created_dirs"], *newly_created]))
+        result = {**result, "created_dirs": merged_dirs}
+    save_json(state / "pending.json", {"changes": changes, "result": result, "created_dirs": newly_created})
     try:
         for path, change in changes.items():
             if snapshot(Path(path)) != change["before"]:
@@ -234,7 +323,13 @@ def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: P
         if "claims" in change:
             claims = change["claims"]
             if any(claims.get(kind) for kind in ("values", "items", "blocks", "released")):
-                owned[path] = {"routes": change["routes"], "format": change["format"], "claims": claims}
+                entry = {"routes": change["routes"], "format": change["format"], "claims": claims}
+                origin = change.get("origin")
+                if origin is None:
+                    origin = owned.get(path, {}).get("origin")
+                if origin is not None:
+                    entry["origin"] = origin
+                owned[path] = entry
             else:
                 owned.pop(path, None)
             continue
@@ -244,25 +339,32 @@ def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: P
             owned.pop(path, None)
         else:
             owned[path] = {**change, "before": before}
-    return {
+    has_created_dirs = "created_dirs" in prior or not prior.get("owned")
+    prior_dirs = list(prior.get("created_dirs", []))
+    previous = (
+        {
+            "checkout": prior.get("checkout", checkout),
+            "revision": prior.get("revision"),
+            "root": prior.get("root"),
+            "routes": prior.get("routes", {}),
+            "owned": prior.get("owned", {}),
+            "changes": changes,
+            **({"created_dirs": prior_dirs} if has_created_dirs else {}),
+        }
+        if changes
+        else prior.get("previous")
+    )
+    record = {
         "checkout": checkout,
         "revision": revision,
         "root": str(root),
         "routes": routes,
         "owned": owned,
-        "previous": (
-            {
-                "checkout": prior.get("checkout", checkout),
-                "revision": prior.get("revision"),
-                "root": prior.get("root"),
-                "routes": prior.get("routes", {}),
-                "owned": prior.get("owned", {}),
-                "changes": changes,
-            }
-            if changes
-            else prior.get("previous")
-        ),
+        "previous": previous,
     }
+    if has_created_dirs:
+        record["created_dirs"] = list(prior_dirs)
+    return record
 
 
 def restore(state: Path, installation: dict) -> None:
@@ -275,8 +377,9 @@ def restore(state: Path, installation: dict) -> None:
         for path, change in reversed(list(prior["changes"].items()))
         if change["before"] != change["current"]
     }
-    commit(
-        state,
-        changes,
-        {key: value for key, value in prior.items() if key != "changes"} | {"previous": None},
-    )
+    target = {key: value for key, value in prior.items() if key != "changes"} | {"previous": None}
+    commit(state, changes, target)
+    if "created_dirs" in installation and "created_dirs" in prior:
+        prior_set = set(prior["created_dirs"])
+        to_prune = [d for d in installation["created_dirs"] if d not in prior_set]
+        prune_dirs(to_prune, state)
