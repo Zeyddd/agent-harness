@@ -363,8 +363,8 @@
     {
       "category": "pstack",
       "name": "be-delusional",
-      "purpose": "Push a task by an order of magnitude with a hard invariant and an objective proof bar, rewrite the prompt, and stop. Use for /be-delusional.",
-      "routing_policy": "automatic_on_demand",
+      "purpose": "Push a task by an order of magnitude with a hard invariant and an objective proof bar, rewrite the prompt, and stop. Use for /be-delusional. Type-to-run only.",
+      "routing_policy": "intent_selected_mode",
       "rationale": "Owner request 2026-12-08; type-to-run only.",
       "routine_advertisement": false,
       "aliases": [

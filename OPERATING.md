@@ -96,7 +96,8 @@ case "$(uname -s)" in
   Darwin) HARNESS_STATE="$HOME/Library/Application Support/agent-harness" ;;
   Linux) HARNESS_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/agent-harness" ;;
 esac
-python3 -m pip install --upgrade --target "$HARNESS_STATE/installer-deps" -r adapters/requirements-jsonc.txt
+rm -r "$HARNESS_STATE/installer-deps" 2>/dev/null
+python3 -m pip install --target "$HARNESS_STATE/installer-deps" -r adapters/requirements-jsonc.txt
 
 python3 scripts/harness.py install --checkout "$PWD"
 python3 scripts/harness.py install --checkout "$PWD" --apply
@@ -236,8 +237,8 @@ Choose the provider, model and effort before starting work, with Auto when verif
 Run the update on each named host, through its native shell or SSH, with `APPROVED_COMMIT` set to the full commit ID. Offline hosts stay pending. Each host needs a credential that can read the repository.
 
 ```sh
-python3 scripts/harness.py update "$APPROVED_COMMIT"
-python3 scripts/harness.py update "$APPROVED_COMMIT" --apply
+python3 scripts/harness.py update "$APPROVED_COMMIT" &&
+python3 scripts/harness.py update "$APPROVED_COMMIT" --apply &&
 python3 scripts/harness.py verify
 ```
 

@@ -6,6 +6,7 @@ import argparse
 import base64
 import json
 import re
+import shlex
 import sys
 import tomllib
 from pathlib import Path
@@ -65,6 +66,18 @@ def check_owned(path: Path, record: dict) -> str | None:
 FIX = "re-run the install to put it back"
 
 
+def missing_launch_files(keys: list, value) -> list[str]:
+    if keys[-1:] != ["launchArgs"] or not isinstance(value, str):
+        return []
+    try:
+        words = shlex.split(value)
+    except ValueError:
+        return []
+    return [f"launch argument {'.'.join(keys)} names {word}, which is missing; {FIX}"
+            for flag, word in zip(words, words[1:])
+            if flag == "--append-system-prompt-file" and not Path(word).exists()]
+
+
 def check_claims(path: Path, record: dict) -> tuple[list[str], list[str]]:
     """Return (problems, keys you changed since the install). A missing item the install enforces is a problem."""
     claims = record["claims"]
@@ -78,7 +91,9 @@ def check_claims(path: Path, record: dict) -> tuple[list[str], list[str]]:
         except (ValueError, ImportError) as error:
             return [f"cannot be read ({type(error).__name__})"], []
         for key, value in claims["values"].items():
-            if not same(lookup(data, json.loads(key)), value):
+            if same(lookup(data, json.loads(key)), value):
+                problems.extend(missing_launch_files(json.loads(key), value))
+            else:
                 if key in claims.get("required", []):
                     problems.append(f"required entry {'.'.join(json.loads(key))} is missing or changed; {FIX}")
                 else:

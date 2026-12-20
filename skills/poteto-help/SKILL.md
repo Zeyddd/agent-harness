@@ -42,7 +42,7 @@ If cost is the worry, say where the tokens go and how to spend fewer. pstack spe
 
 `/poteto-mode` matches the task to a playbook, copies the playbook's steps into the todo list, and runs the other skills as the steps need them. A good prompt states the goal and how to tell it's done. It doesn't list skills, because a hand-written sequence tends to drop or reorder steps the playbook would keep. Read [`references/prompting.md`](references/prompting.md) before you help word one.
 
-Enter on `/poteto-mode` attaches the skill to one message and it fades as the chat moves on, so start each new task with `/poteto-mode`. Mid-chat, "new task" makes the mode match a fresh playbook. To get the same style from a subagent of your own, tell it to read the `poteto-mode` skill file.
+Enter on `/poteto-mode` attaches the skill to one message and it fades as the chat moves on, so start each new implementation task with `/poteto-mode`. Questions, reading and review need no mode. Mid-chat, "new task" makes the mode match a fresh playbook. To get the same style from a subagent of your own, tell it to read the `poteto-mode` skill file.
 
 ## Pick a skill
 

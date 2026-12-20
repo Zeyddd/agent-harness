@@ -119,6 +119,20 @@ class VerifyInstall(unittest.TestCase):
         (self.state / "installation.json").write_text(json.dumps(self.record))
         self.assertEqual(self.run_check()[0], 0)
 
+    def test_a_launch_argument_naming_a_deleted_instruction_file_fails(self):
+        instruction = self.state / "instructions" / "claude-t3.md"
+        arguments = f"--append-system-prompt-file {instruction}"
+        key = '["providerInstances", "claudeAgent", "config", "launchArgs"]'
+        self.settings.write_text(json.dumps({"providerInstances": {"claudeAgent": {"config": {"launchArgs": arguments}}}}))
+        self.record["owned"][str(self.settings)]["claims"]["values"] = {key: arguments}
+        (self.state / "installation.json").write_text(json.dumps(self.record))
+        code, output = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("claude-t3.md", output)
+        instruction.parent.mkdir()
+        instruction.write_text("x")
+        self.assertEqual(self.run_check()[0], 0)
+
     def test_an_invalid_codex_config_fails_even_when_the_managed_block_is_intact(self):
         config = self.rules.parent / "config.toml"
         config.write_text("# BEGIN x\na = 1\n# END x\nbroken = = 2\n")
