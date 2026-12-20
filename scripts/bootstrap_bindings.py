@@ -36,6 +36,8 @@ def arguments() -> argparse.Namespace:
         parser.error("select at least one native provider or an observed T3 settings file")
     if not args.t3_settings and any((args.t3_claude_instance, args.t3_codex_instance, args.t3_antigravity_profile)):
         parser.error("T3 provider options require --t3-settings")
+    if args.t3_model and not args.t3_settings:
+        parser.error("--t3-model requires --t3-settings")
     return args
 
 

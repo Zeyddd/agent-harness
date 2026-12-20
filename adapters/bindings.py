@@ -844,10 +844,19 @@ def _codex_settings(
         permission_lines, notes = codex_permission_lines(existing, config)
         lines.extend(permission_lines)
         claims.notes.extend(f"{path}: {note}" for note in notes)
-    lines.extend(_codex_tool_lines(existing, path, servers or {}, claims.notes))
+    user_text = claims.user_text()
+    optional = _codex_tool_lines(existing, path, servers or {}, claims.notes)
     if route is not None and live is not None:
-        lines.extend(extras.codex_lines(route, existing, path, python or Path(sys.executable), live,
-                                        _toml_value, claims.notes))
+        optional.extend(extras.codex_lines(route, existing, path, python or Path(sys.executable), live,
+                                           _toml_value, claims.notes))
+    for line in optional:
+        try:
+            tomllib.loads(line + "\n" + user_text)
+        except tomllib.TOMLDecodeError:
+            claims.notes.append(f"{path}: your own table conflicts with the harness setting "
+                                f"{line.split('=')[0].strip()}; it was not added")
+        else:
+            lines.append(line)
     claims.block(*CODEX_BLOCK, lines or None, top=True)
     return claims.finish(route_id)
 
@@ -1009,11 +1018,15 @@ def plan(
         try:
             path = _absolute(route["instruction"], f"{route['id']} instruction file")
             if path not in instruction_files:
-                if path in t3_instructions and path not in full_policy_paths:
+                dedicated = path in t3_instructions and path not in full_policy_paths
+                if dedicated:
                     body = T3_POLICY.rstrip()
                 else:
                     body = _policy(policy, live, state, binding_config, t3=path in t3_instructions)
                 claims = _TextClaims(path, previous)
+                if dedicated and not path.exists():
+                    claims.prior.pop(BEGIN, None)
+                    claims.released.discard(f"block:{BEGIN}")
                 claims.block(BEGIN, END, body.splitlines(), top=False)
                 instruction_files[path] = claims.finish(route["id"])
                 instructions[path] = claims.text

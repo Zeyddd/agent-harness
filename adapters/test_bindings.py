@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import shlex
 import os
 import tempfile
 import tomllib
@@ -226,6 +227,38 @@ class ProviderBindingsTest(unittest.TestCase):
             outputs.append(next(item for item in planned if item.path == instruction).content)
         self.assertEqual(outputs[0], outputs[1])
         self.assertIn(str(self.state / "active" / "scripts" / "harness.py").encode(), outputs[0])
+
+    def test_reinstall_recreates_a_deleted_t3_instruction_file(self) -> None:
+        from scripts import verify_install
+
+        instruction = self.state / "instructions" / "claude-t3.md"
+        settings = self.host / "t3-settings.json"
+        settings.write_text("{}")
+        route = {"id": "claude-t3", "provider": "claude", "t3_delegation": True, "instruction": str(instruction)}
+        defaults = {"id": "t3-defaults", "provider": "claude", "t3_settings": str(settings),
+                    "t3_provider_bindings": {"claudeAgent": {"launchArgs": shlex.join(["--append-system-prompt-file", str(instruction)])}}}
+        first = {item.path: item for item in self.mutations(defaults, route)}
+        instruction.parent.mkdir(parents=True)
+        instruction.write_bytes(first[instruction].content)
+        previous = {**claimed(first[instruction]), **claimed(first[settings])}
+        instruction.unlink()
+        second = {item.path: item for item in self.mutations(defaults, route, previous=previous)}
+        self.assertIn(BEGIN.encode(), second[instruction].content)
+        instruction.write_bytes(second[instruction].content)
+        problems = verify_install.missing_launch_files(
+            ["providerInstances", "claudeAgent", "config", "launchArgs"], shlex.join(["--append-system-prompt-file", str(instruction)]))
+        self.assertEqual(problems, [])
+
+    def test_reinstall_keeps_an_edited_t3_instruction_block(self) -> None:
+        instruction = self.state / "instructions" / "claude-t3.md"
+        route = {"id": "claude-t3", "provider": "claude", "t3_delegation": True, "instruction": str(instruction)}
+        first = next(item for item in self.mutations(route) if item.path == instruction)
+        instruction.parent.mkdir(parents=True)
+        edited = first.content.replace(BEGIN.encode() + b"\n", BEGIN.encode() + b"\nMy own line.\n", 1)
+        self.assertNotEqual(edited, first.content)
+        instruction.write_bytes(edited)
+        second = [item for item in self.mutations(route, previous=claimed(first)) if item.path == instruction]
+        self.assertTrue(not second or second[0].content == edited)
 
     def test_t3_antigravity_instructions_keep_the_full_policy(self) -> None:
         (self.revision / "policy" / "personal-policy.md").write_text("Shared guidance body\n", encoding="utf-8")

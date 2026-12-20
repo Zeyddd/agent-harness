@@ -86,7 +86,7 @@ The command guard refuses destructive deletes, `git reset --hard`, `curl | sh`, 
 
 The push guard is off until you add `merge_guard` to `bindings.json` ([how](OPERATING.md#guard-pushes-and-merges)). The installer only touches the values and blocks it wrote. Anything else in those files is yours and stays as it is ([docs/ownership.md](docs/ownership.md)).
 
-**Doc servers.** Context7 (Claude, Codex, Antigravity) and OpenAI developer docs (Codex) are remote MCP services. Each receives the library name and the question your agent looks up. To turn them off, set `"tool_servers": false` on a route in your `bindings.json`, then run `harness.py install --apply`.
+**Doc servers.** Context7 (Claude, Codex, Antigravity) and OpenAI developer docs (Codex) are remote MCP services. Each receives the library name and the question your agent looks up. To turn them off, set `"tool_servers": false` on a route in your `bindings.json`, then run `python3 scripts/harness.py install --apply` from the checkout.
 
 **Undo.**
 
@@ -95,7 +95,7 @@ python3 scripts/harness.py restore          # preview
 python3 scripts/harness.py restore --apply
 ```
 
-`restore` rolls back the most recent install only ([scripts/transactions.py](scripts/transactions.py)). To remove everything: run `restore --apply`, delete the marked blocks from each tool's instructions file and the git config, remove the harness entries from each tool's settings, delete the links in each skills folder, then delete the harness state folder (`~/Library/Application Support/agent-harness` on macOS, `~/.local/state/agent-harness` on Linux, `%LOCALAPPDATA%\agent-harness` on Windows). Its `installation.json` records every file and value the harness owns.
+`restore` rolls back the most recent install only ([scripts/transactions.py](scripts/transactions.py)). To remove everything: run `restore --apply`, delete the marked blocks from each tool's instructions file and the git config, remove the harness entries from each tool's settings, delete the harness-installed skills from each tool's skills folder (links on macOS and Linux; on Windows they are copied folders, so check each against `installation.json` first), then delete the harness state folder last, because `installation.json` there is the list of what the harness owns (`~/Library/Application Support/agent-harness` on macOS, `~/.local/state/agent-harness` on Linux, `%LOCALAPPDATA%\agent-harness` on Windows).
 
 ## Make it yours
 
@@ -151,23 +151,36 @@ python3 scripts/harness.py skills show backend-engineering
 Example for Claude Code only. Install the settings-file parser once, write the bindings, preview, then apply.
 
 ```sh
-python3 -m pip install --target "$HOME/Library/Application Support/agent-harness/installer-deps" -r adapters/requirements-jsonc.txt
+case "$(uname -s)" in
+  Darwin) HARNESS_STATE="$HOME/Library/Application Support/agent-harness" ;;
+  Linux) HARNESS_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/agent-harness" ;;
+esac
+D="$HARNESS_STATE/installer-deps"
+rm -r "$D.new" 2>/dev/null || true
+python3 -m pip install --target "$D.new" -r adapters/requirements-jsonc.txt &&
+  PYTHONPATH="$D.new" python3 -c 'from importlib.metadata import version; import json5; assert version("json-five") == "1.1.2"' &&
+  { [ ! -e "$D" ] || { rm -r "$D.old" 2>/dev/null; mv "$D" "$D.old"; }; } &&
+  { mv "$D.new" "$D" || { mv "$D.old" "$D" 2>/dev/null; false; }; }
 python3 scripts/bootstrap_bindings.py --native claude          # prints the bindings
 python3 scripts/bootstrap_bindings.py --native claude --write  # saves them
 python3 scripts/harness.py install --checkout "$PWD"           # preview
 python3 scripts/harness.py install --checkout "$PWD" --apply
 ```
 
-On Linux the state folder is `~/.local/state/agent-harness`. Add `--native codex` or `--native antigravity` for those tools. T3 setup is in [OPERATING.md](OPERATING.md#t3-bindings). Bootstrap sets no model defaults in any tool; pass `--t3-model INSTANCE MODEL` to choose the one T3 starts new chats with.
+On Windows the state folder is `%LOCALAPPDATA%\agent-harness`; install the parser there into a fresh `installer-deps` folder the same way. Add `--native codex` or `--native antigravity` for those tools. T3 setup is in [OPERATING.md](OPERATING.md#t3-bindings). Bootstrap sets no model defaults in any tool; pass `--t3-model INSTANCE MODEL` to choose the one T3 starts new chats with.
 
 ## Update
 
 ```sh
-git pull
+git pull --ff-only &&
 python3 scripts/harness.py install --apply
 ```
 
-Your own commits, such as a policy edit, are kept.
+On Windows, run this in Git Bash (shipped with Git for Windows).
+
+If `git pull --ff-only` fails because of divergent local commits, rebase or merge them onto the upstream branch, then retry.
+
+`install` always uses the checkout's `HEAD` with that checkout's own installer, so your own commits (such as a policy edit) are kept. Run `python3 scripts/harness.py install` first to preview the changes.
 
 ## Licence, contributing, security
 
