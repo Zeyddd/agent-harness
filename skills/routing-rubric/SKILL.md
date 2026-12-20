@@ -18,7 +18,7 @@ pstack (`poteto-mode`) owns the workflow. This skill only says which model gets 
 ## Steps
 
 2. Call `orchestrator_capabilities` for the real provider instance, model ID and effort option IDs; don't hardcode them.
-3. Write the brief (below) and call `delegate_task`. Each worker that edits gets its own checkout: `isolation: "worktree"` when the project folder is the repository; in a folder holding several repositories, create the feature's worktree with `git -C <repo> worktree add` and delegate with `isolation: "shared"` and that path. Commit or pass uncommitted edits first. No secrets in `task`. Copy the lead's `DECISIONS.md` into the worker's worktree before it starts.
+3. Write the brief (below) and call `delegate_task`. Each worker that edits gets its own checkout: `isolation: "worktree"` when the project folder is the repository; in a folder holding several repositories, create the feature's worktree with `git -C <repo> worktree add` and delegate with `isolation: "shared"` and that path. Commit or pass uncommitted edits first. No secrets in `task`. Give the worker the path to the lead's `DECISIONS.md` in the brief to read instead of copying it into the worker's worktree.
 4. Let completion wake you; don't poll `task_status`. Compare `model` with `executedModel` and tell the user when they differ. A finished turn with live child work (`workState`) is not done.
 5. Run the brief's check yourself; the worker's "done" is a claim. If it fails, retry once one tier up with the failed diff and check output. If that fails too, stop and report what is missing.
 
