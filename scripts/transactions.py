@@ -42,7 +42,9 @@ def _valid_staging_dir(stage: Path) -> bool:
     for entry in stage.iterdir():
         if entry.name != "entry":
             return False
-        if not (is_link(entry) or stat.S_ISREG(entry.lstat().st_mode)):
+        if is_link(entry) or stat.S_ISREG(entry.lstat().st_mode):
+            continue
+        if not (entry.is_dir() and not any(entry.iterdir())):
             return False
     return True
 
@@ -53,8 +55,10 @@ def _remove_staging_dir(stage: Path) -> None:
     if not _valid_staging_dir(stage):
         raise Conflict(f"Temporary staging directory conflicts with a local edit: {stage}")
     entry = stage / "entry"
-    if entry.exists() or is_link(entry):
+    if is_link(entry) or entry.is_file():
         _remove_entry(entry)
+    elif entry.is_dir():
+        entry.rmdir()
     stage.rmdir()
 
 

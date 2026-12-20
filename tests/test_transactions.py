@@ -544,6 +544,18 @@ class TransactionTests(unittest.TestCase):
                 tx.differences(mutations, previous)
             self.assertEqual(extra.read_bytes(), b"mine\n")
 
+    def test_staging_left_mid_junction_creation_is_cleaned_but_user_content_is_not(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stage = Path(directory) / ".harness-tx"
+            (stage / "entry").mkdir(parents=True)
+            tx._remove_staging_dir(stage)
+            self.assertFalse(stage.exists())
+            (stage / "entry").mkdir(parents=True)
+            (stage / "entry" / "mine.txt").write_text("keep")
+            with self.assertRaises(tx.Conflict):
+                tx._remove_staging_dir(stage)
+            self.assertTrue((stage / "entry" / "mine.txt").exists())
+
     def test_hard_kill_during_restore_staging_recovers_and_cleans_staging(self):
         import subprocess
         import textwrap
