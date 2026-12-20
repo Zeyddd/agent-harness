@@ -257,17 +257,15 @@ def _copy_dir_children(path: Path, current: dict, planned: set[str]) -> list[str
     if is_link(path) or not path.is_dir():
         return None
     children = []
-    dirs = []
     for entry in path.rglob("*"):
         if entry.is_dir() and not is_link(entry):
-            dirs.append(entry)
             continue
         key = str(entry)
         owned = current.get(key)
         if key in planned or owned is None or "claims" in owned or owned.get("before", {}).get("kind") != "missing":
             return None
         children.append(key)
-    if not children or not (set(dirs) <= _required_dirs(path, children)):
+    if not children:
         return None
     return children
 
@@ -333,7 +331,7 @@ def _copy_dir_matches(
         if entry.parent in staging and entry.name == "entry":
             continue
         if entry.is_dir() and not is_link(entry):
-            if entry not in required_dirs:
+            if entry not in required_dirs and any(not p.is_dir() or is_link(p) for p in entry.rglob("*")):
                 return False
             continue
         child = children.get(str(entry))

@@ -493,7 +493,7 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual(plain.read_bytes(), b"old")
             self.assertEqual(plain_backup.read_bytes(), b"old")
 
-    def test_copy_dir_conversion_preserves_unexpected_empty_dir(self):
+    def test_copy_dir_conversion_removes_a_leftover_empty_dir(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             release = root / "releases" / "r1"
@@ -511,9 +511,9 @@ class TransactionTests(unittest.TestCase):
             mutations = [
                 SimpleNamespace(path=skill_dir, content=None, link=release / "skills" / "alpha", mode=None, routes=("codex",)),
             ]
-            with self.assertRaisesRegex(tx.Conflict, "Expected a file or link"):
-                tx.differences(mutations, previous)
-            self.assertTrue(personal_dir.is_dir())
+            changes = tx.differences(mutations, previous)
+            self.assertEqual(changes[str(skill_dir)]["current"]["kind"], "link")
+            self.assertIn(str(skill_md), changes)
 
     def test_copy_dir_conversion_refuses_edited_and_unowned_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -626,9 +626,11 @@ class TransactionTests(unittest.TestCase):
             skill_dir.mkdir()
             stranger = skill_dir / ".harness-stranger"
             stranger.mkdir()
+            (stranger / "mine.txt").write_bytes(b"mine\n")
             with self.assertRaisesRegex(tx.Conflict, "Expected a file or link"):
                 tx.recover(state)
-            self.assertTrue(stranger.is_dir())
+            self.assertTrue((stranger / "mine.txt").exists())
+            (stranger / "mine.txt").unlink()
             stranger.rmdir()
 
             recorded_stage = skill_dir / ".harness-abc123def456"

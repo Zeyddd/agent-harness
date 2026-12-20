@@ -793,7 +793,7 @@ class ProviderBindingsTest(unittest.TestCase):
             self.mutations(route, previous=previous)
         self.assertEqual(extra.read_text(), "keep me\n")
 
-    def test_owned_copy_dir_refuses_unexpected_empty_dir(self) -> None:
+    def test_owned_copy_dir_with_a_leftover_empty_dir_converts(self) -> None:
         from scripts.transactions import snapshot as take
 
         skills = self.host / "skills"
@@ -810,9 +810,8 @@ class ProviderBindingsTest(unittest.TestCase):
         empty = skills / self.skills[0] / "personal"
         empty.mkdir()
         route = {"id": "codex", "provider": "codex", "skills": str(skills)}
-        with self.assertRaisesRegex(BindingError, "not an owned link"):
-            self.mutations(route, previous=previous)
-        self.assertTrue(empty.is_dir())
+        planned = {item.path: item for item in self.mutations(route, previous=previous)}
+        self.assertIsNotNone(planned[skills / self.skills[0]].link)
 
     def retire(self, previous: dict, remaining: list[dict]) -> dict:
         """Plan with the routes that remain in bindings.json, apply it and return the new ownership records."""
