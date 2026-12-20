@@ -18,7 +18,7 @@ pstack (`poteto-mode`) owns the workflow. This skill only says which model gets 
 ## Steps
 
 2. Call `orchestrator_capabilities` for the real provider instance, model ID and effort option IDs; don't hardcode them.
-3. Write the brief (below) and call `delegate_task`. Each worker that edits gets its own checkout: `isolation: "worktree"` when the project folder is the repository; in a folder holding several repositories, create the feature's worktree with `git -C <repo> worktree add` and delegate with `isolation: "shared"` and that path. Commit or pass uncommitted edits first. No secrets in `task`. Copy the lead's `DECISIONS.md` into the worker's worktree before it starts.
+3. Write the brief (below) and call `delegate_task`. Each worker that edits gets its own checkout: `isolation: "worktree"` when the project folder is the repository; in a folder holding several repositories, create the feature's worktree with `git -C <repo> worktree add` and delegate with `isolation: "shared"` and that path. Commit or pass uncommitted edits first. No secrets in `task`. Put the lines of the lead's `DECISIONS.md` that bear on the task in the brief's Context; don't copy the file into the worker's worktree.
 4. Let completion wake you; don't poll `task_status`. Compare `model` with `executedModel` and tell the user when they differ. A finished turn with live child work (`workState`) is not done.
 5. Run the brief's check yourself; the worker's "done" is a claim. If it fails, retry once one tier up with the failed diff and check output. If that fails too, stop and report what is missing.
 
@@ -28,7 +28,7 @@ Workers start with only `task` plus the global instructions; don't repeat those 
 
 ```markdown
 Goal: <the outcome in one sentence>
-Context: <repo path, files involved, decisions already made, dirty state to preserve>
+Context: <repo path, files involved, the relevant lines of the lead's DECISIONS.md, dirty state to preserve>
 Coding: <yes if the worker changes code or tests, else no>
 Proves: <done rows ("I do X -> I see Y") or tests> — pass: <the bar>   (required when Coding is yes)
 Ceiling: <N> added hand-written lines, tests included, counted after the project's formatter; generated files excluded. Default 400; set it lower for small pieces.   (when Coding is yes)
