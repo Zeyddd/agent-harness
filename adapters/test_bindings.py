@@ -729,6 +729,37 @@ class ProviderBindingsTest(unittest.TestCase):
         planned = self.mutations({"id": "codex", "provider": "codex", "skills": str(skills), "skill_delivery": "link"})
         self.assertEqual({item.path.name for item in planned if item.link}, set(self.skills))
 
+    def test_default_skill_delivery_is_link_and_active_comes_first(self) -> None:
+        skills = self.host / "skills"
+        route = {"id": "codex", "provider": "codex", "skills": str(skills)}
+        planned = plan(self.revision, {"routes": [route]}, self.state, live_root=self.live)
+        self.assertEqual(planned[0].path, self.state / "active")
+        self.assertEqual({item.path.name for item in planned[1:] if item.link}, set(self.skills))
+
+    def test_owned_copy_dir_converts_to_link_and_refuses_unowned_file(self) -> None:
+        from scripts.transactions import snapshot as take
+
+        skills = self.host / "skills"
+        previous = {}
+        for name in self.skills:
+            src = self.revision / "skills" / name
+            dst = skills / name
+            for entry in sorted(src.rglob("*")):
+                if entry.is_file():
+                    target = dst / entry.relative_to(src)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(entry.read_bytes())
+                    previous[str(target)] = {"before": {"kind": "missing"}, "current": take(target), "routes": ["codex"]}
+        route = {"id": "codex", "provider": "codex", "skills": str(skills)}
+        planned = self.mutations(route, previous=previous)
+        self.assertEqual({item.path.name for item in planned if item.link}, set(self.skills))
+
+        extra = skills / self.skills[0] / "personal.md"
+        extra.write_text("keep me\n")
+        with self.assertRaisesRegex(BindingError, "not an owned link"):
+            self.mutations(route, previous=previous)
+        self.assertEqual(extra.read_text(), "keep me\n")
+
     def retire(self, previous: dict, remaining: list[dict]) -> dict:
         """Plan with the routes that remain in bindings.json, apply it and return the new ownership records."""
         from scripts.transactions import commit, differences, history

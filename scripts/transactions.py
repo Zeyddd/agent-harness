@@ -8,6 +8,7 @@ import os
 import secrets
 import shutil
 import stat
+import subprocess
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -15,6 +16,49 @@ from pathlib import Path
 
 class Conflict(ValueError):
     pass
+
+
+def is_link(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
+
+
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
+def _aside_path(path: Path) -> Path:
+    return path.with_name(f".{path.name}.harness-old")
+
+
+def _remove_entry(path: Path) -> None:
+    if os.name == "nt" and (path.is_junction() or (path.is_symlink() and path.is_dir())):
+        path.rmdir()
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _create_link(link: Path, target: Path) -> None:
+    if os.name == "nt" and (target.is_dir() or not target.exists()):
+        if target.is_dir():
+            import _winapi
+
+            _winapi.CreateJunction(str(target), str(link))
+        else:
+            subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+            )
+        return
+    link.symlink_to(target, target_is_directory=target.is_dir())
+
+
+def _remove_empty_tree(path: Path) -> None:
+    for entry in sorted(path.rglob("*"), reverse=True):
+        if entry.is_dir() and not is_link(entry):
+            entry.rmdir()
+    path.rmdir()
 
 
 def _file_mode(mode: int) -> int:
@@ -25,7 +69,7 @@ def _file_mode(mode: int) -> int:
 
 
 def snapshot(path: Path) -> dict:
-    if path.is_symlink():
+    if is_link(path):
         target = os.readlink(path)
         if os.name == "nt":
             if target.startswith("\\\\?\\UNC\\"):
@@ -83,29 +127,46 @@ def staging_dir(parent: Path, prefix: str):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
+def _swap_dir_link(staged: Path, path: Path) -> None:
+    """Rename the existing directory link aside before placing the new one so the old link is never deleted first."""
+    aside = _aside_path(path)
+    if aside.exists() or is_link(aside):
+        raise Conflict(f"Temporary link backup already exists at {aside}")
+    os.replace(path, aside)
+    try:
+        os.replace(staged, path)
+    except OSError:
+        if not (path.exists() or is_link(path)) and is_link(aside):
+            try:
+                os.replace(aside, path)
+            except OSError:
+                pass
+        raise
+    _remove_entry(aside)
+
+
 def write(path: Path, value: dict) -> None:
     if value["kind"] == "missing":
-        if path.is_symlink() and os.name == "nt" and path.is_dir():
-            path.rmdir()
-        else:
-            path.unlink(missing_ok=True)
+        _remove_entry(path)
         return
 
     path.parent.mkdir(parents=True, exist_ok=True)
     with staging_dir(path.parent, ".harness-") as scratch:
         staged = scratch / "entry"
         if value["kind"] == "link":
-            target = Path(value["target"])
-            staged.symlink_to(target, target_is_directory=target.is_dir())
+            _create_link(staged, Path(value["target"]))
         else:
             with staged.open("xb") as stream:
                 stream.write(base64.b64decode(value["data"]))
                 stream.flush()
                 os.fsync(stream.fileno())
             staged.chmod(value["mode"])
-        if os.name == "nt" and path.is_symlink() and path.is_dir():
-            path.rmdir()
-        os.replace(staged, path)
+        if value["kind"] == "link" and not is_link(path) and path.is_dir():
+            _remove_empty_tree(path)
+        if _is_windows() and is_link(path) and (path.is_junction() or path.is_dir()):
+            _swap_dir_link(staged, path)
+        else:
+            os.replace(staged, path)
 
 
 def load_json(path: Path, default=None):
@@ -141,13 +202,71 @@ def _unclaimed(claims: dict) -> bool:
     return not any(claims.get(kind) for kind in ("values", "items", "blocks", "released"))
 
 
+def _copy_dir_children(path: Path, current: dict, planned: set[str]) -> list[str] | None:
+    if is_link(path) or not path.is_dir():
+        return None
+    children = []
+    for entry in path.rglob("*"):
+        if entry.is_dir() and not is_link(entry):
+            continue
+        key = str(entry)
+        owned = current.get(key)
+        if key in planned or owned is None or "claims" in owned or owned.get("before", {}).get("kind") != "missing":
+            return None
+        children.append(key)
+    return children or None
+
+
+def _link_ancestors_in(path: Path, changes: dict) -> list[tuple[Path, dict]]:
+    found = []
+    for parent in path.parents:
+        change = changes.get(str(parent))
+        if change and (change["before"]["kind"] == "link" or change["current"]["kind"] == "link"):
+            found.append((parent, change))
+    return found
+
+
+def _copy_dir_matches(path: Path, change: dict, changes: dict) -> bool:
+    if is_link(path) or not path.is_dir() or change["before"]["kind"] != "missing" or change["current"]["kind"] != "link":
+        return False
+    children = {
+        other: item
+        for other, item in changes.items()
+        if Path(other).is_relative_to(path) and other != str(path)
+    }
+    if not children:
+        return False
+    for entry in path.rglob("*"):
+        if entry.is_dir() and not is_link(entry):
+            continue
+        child = children.get(str(entry))
+        if child is None or child["current"]["kind"] != "missing":
+            return False
+        if snapshot(entry) not in (child["before"], child["current"]):
+            return False
+    return True
+
+
 def differences(mutations, current: dict):
+    planned = {str(mutation.path) for mutation in mutations}
     changes = {}
+    deferred = {}
     for mutation in mutations:
         path = str(mutation.path)
-        if path in changes:
+        if path in changes or path in deferred:
             raise Conflict(f"Multiple planned changes for {path}")
-        original = snapshot(mutation.path)
+        converting = mutation.link is not None and not is_link(mutation.path) and mutation.path.is_dir()
+        if converting:
+            children = _copy_dir_children(mutation.path, current, planned)
+            if children is None:
+                raise Conflict(f"Expected a file or link at {path}")
+            for child in children:
+                observed = snapshot(Path(child))
+                if observed != current[child]["current"]:
+                    raise Conflict(f"Managed file changed since the last apply: {child}")
+            original = {"kind": "missing"}
+        else:
+            original = snapshot(mutation.path)
         owned = current.get(path)
         basis = getattr(mutation, "basis", None)
         claims = getattr(mutation, "claims", None)
@@ -167,14 +286,14 @@ def differences(mutations, current: dict):
         if claims is None and owned is not None and owned.get("routes") != list(mutation.routes):
             record_changed = True
         if proposed != original or record_changed:
-            changes[path] = {
+            entry = {
                 "before": original,
                 "current": proposed,
                 "routes": list(mutation.routes),
             }
             if claims is not None:
-                changes[path] |= {"claims": claims, "format": mutation.fmt}
-    planned = {str(mutation.path) for mutation in mutations}
+                entry |= {"claims": claims, "format": mutation.fmt}
+            (deferred if converting else changes)[path] = entry
     for path, owned in current.items():
         if path in planned or "claims" in owned:
             continue
@@ -187,6 +306,7 @@ def differences(mutations, current: dict):
                 "current": owned["before"],
                 "routes": sorted(owned["routes"]),
             }
+    changes.update(deferred)
     return changes
 
 
@@ -195,14 +315,48 @@ def recover(state: Path) -> bool:
     journal = load_json(journal_path)
     if journal is None:
         return False
-    if load_json(state / "installation.json") != journal["result"]:
-        changes = journal["changes"]
-        for path, change in changes.items():
-            if snapshot(Path(path)) not in (change["before"], change["current"]):
+    changes = journal["changes"]
+    if load_json(state / "installation.json") == journal["result"]:
+        for path_str, change in changes.items():
+            path = Path(path_str)
+            aside = _aside_path(path)
+            if (aside.exists() or is_link(aside)) and snapshot(aside) == change["before"] and snapshot(path) == change["current"]:
+                _remove_entry(aside)
+    else:
+        for path_str, change in changes.items():
+            path = Path(path_str)
+            if change["current"]["kind"] == "missing" and any(
+                is_link(anc) and anc_change["current"]["kind"] == "link" and snapshot(anc) == anc_change["current"]
+                for anc, anc_change in _link_ancestors_in(path, changes)
+            ):
+                continue
+            if _copy_dir_matches(path, change, changes):
+                continue
+            live = snapshot(path)
+            aside = _aside_path(path)
+            if aside.exists() or is_link(aside):
+                saved = snapshot(aside)
+                if saved != change["before"] or live not in ({"kind": "missing"}, change["before"], change["current"]):
+                    raise Conflict(f"Interrupted update conflicts with a local edit: {path}")
+            elif live not in (change["before"], change["current"]):
                 raise Conflict(f"Interrupted update conflicts with a local edit: {path}")
-        for path, change in reversed(list(changes.items())):
-            if snapshot(Path(path)) != change["before"]:
-                write(Path(path), change["before"])
+        for path_str, change in reversed(list(changes.items())):
+            path = Path(path_str)
+            aside = _aside_path(path)
+            if aside.exists() or is_link(aside):
+                live = snapshot(path)
+                if live["kind"] == "missing":
+                    os.replace(aside, path)
+                elif live == change["current"]:
+                    _remove_entry(path)
+                    os.replace(aside, path)
+                elif live == change["before"]:
+                    _remove_entry(aside)
+                continue
+            if _copy_dir_matches(path, change, changes):
+                continue
+            if snapshot(path) != change["before"]:
+                write(path, change["before"])
     journal_path.unlink()
     return True
 
@@ -211,16 +365,25 @@ def commit(state: Path, changes: dict, result: dict) -> None:
     if not changes:
         save_json(state / "installation.json", result)
         return
-    for path, change in changes.items():
-        if snapshot(Path(path)) != change["before"]:
+    for path_str, change in changes.items():
+        path = Path(path_str)
+        if change["before"]["kind"] == "missing" and any(
+            is_link(anc) and anc_change["before"]["kind"] == "link" and anc_change["current"]["kind"] == "missing"
+            for anc, anc_change in _link_ancestors_in(path, changes)
+        ):
+            continue
+        if _copy_dir_matches(path, change, changes):
+            continue
+        if snapshot(path) != change["before"]:
             raise Conflict(f"File changed after planning: {path}")
     save_json(state / "pending.json", {"changes": changes, "result": result})
     try:
-        for path, change in changes.items():
-            if snapshot(Path(path)) != change["before"]:
+        for path_str, change in changes.items():
+            path = Path(path_str)
+            if not _copy_dir_matches(path, change, changes) and snapshot(path) != change["before"]:
                 raise Conflict(f"File changed during apply: {path}")
             if change["current"] != change["before"]:
-                write(Path(path), change["current"])
+                write(path, change["current"])
         save_json(state / "installation.json", result)
     except (OSError, ValueError):
         recover(state)

@@ -24,7 +24,7 @@ OK
 
 ## Install
 
-You need Python 3.12 or newer, Git, and at least one of the tools above, installed and signed in. On Windows, turn on Developer Mode (the installer creates links).
+You need Python 3.12 or newer, Git, and at least one of the tools above, installed and signed in. On Windows, the installer uses directory junctions for skills and releases, so Developer Mode is not required.
 
 1. Clone it:
 

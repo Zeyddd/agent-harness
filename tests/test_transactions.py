@@ -4,10 +4,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import harness
 import transactions as tx
+import verify_install
 
 
 def file_state(content):
@@ -128,6 +130,187 @@ class TransactionTests(unittest.TestCase):
             with self.assertRaises(tx.Conflict):
                 tx.recover(state)
             self.assertEqual(target.read_bytes(), b"user")
+
+    def test_windows_link_swap_renames_aside_and_recovers_missing_path(self):
+        class SimulatedStop(BaseException):
+            pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            state = root / "state"
+            state.mkdir()
+            r1, r2 = root / "r1", root / "r2"
+            r1.mkdir()
+            r2.mkdir()
+            active = state / "active"
+            tx._create_link(active, r1)
+            aside = tx._aside_path(active)
+            changes = {str(active): {
+                "before": {"kind": "link", "target": str(r1)},
+                "current": {"kind": "link", "target": str(r2)},
+                "routes": ["codex"],
+            }}
+            tx.save_json(state / "pending.json", {"changes": changes, "result": {"revision": "r2"}})
+
+            real_replace = tx.os.replace
+            calls = []
+
+            def stop_on_second(src, dst):
+                calls.append((Path(src), Path(dst)))
+                if len(calls) == 2:
+                    raise SimulatedStop("stopped after rename aside")
+                return real_replace(src, dst)
+
+            with patch.object(tx, "_is_windows", return_value=True), \
+                 patch.object(tx.os, "replace", side_effect=stop_on_second):
+                with self.assertRaises(SimulatedStop):
+                    tx.write(active, changes[str(active)]["current"])
+
+            self.assertFalse(active.exists() or tx.is_link(active))
+            self.assertTrue(tx.is_link(aside))
+            self.assertEqual(tx.snapshot(aside), {"kind": "link", "target": str(r1)})
+
+            self.assertTrue(tx.recover(state))
+            self.assertEqual(tx.snapshot(active), {"kind": "link", "target": str(r1)})
+            self.assertFalse(aside.exists() or tx.is_link(aside))
+            self.assertFalse((state / "pending.json").exists())
+
+    def test_windows_link_swap_recovers_when_stopped_before_aside_removal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            state = root / "state"
+            state.mkdir()
+            r1, r2 = root / "r1", root / "r2"
+            r1.mkdir()
+            r2.mkdir()
+            active = state / "active"
+            aside = tx._aside_path(active)
+            tx._create_link(active, r2)
+            tx._create_link(aside, r1)
+            changes = {str(active): {
+                "before": {"kind": "link", "target": str(r1)},
+                "current": {"kind": "link", "target": str(r2)},
+                "routes": ["codex"],
+            }}
+            tx.save_json(state / "pending.json", {"changes": changes, "result": {"revision": "r2"}})
+
+            self.assertTrue(tx.recover(state))
+            self.assertEqual(tx.snapshot(active), {"kind": "link", "target": str(r1)})
+            self.assertFalse(aside.exists() or tx.is_link(aside))
+
+    def test_windows_link_swap_recovery_rejects_conflicting_edit_with_aside(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            state = root / "state"
+            state.mkdir()
+            r1, r2, rogue = root / "r1", root / "r2", root / "rogue"
+            for folder in (r1, r2, rogue):
+                folder.mkdir()
+            active = state / "active"
+            aside = tx._aside_path(active)
+            tx._create_link(active, rogue)
+            tx._create_link(aside, r1)
+            changes = {str(active): {
+                "before": {"kind": "link", "target": str(r1)},
+                "current": {"kind": "link", "target": str(r2)},
+                "routes": ["codex"],
+            }}
+            tx.save_json(state / "pending.json", {"changes": changes, "result": {"revision": "r2"}})
+
+            with self.assertRaises(tx.Conflict):
+                tx.recover(state)
+            self.assertEqual(tx.snapshot(active), {"kind": "link", "target": str(rogue)})
+            self.assertEqual(tx.snapshot(aside), {"kind": "link", "target": str(r1)})
+
+    def test_copy_dir_converts_to_link_restores_and_recovers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            state = root / "state"
+            release = state / "releases" / "r1"
+            (release / "skills" / "alpha").mkdir(parents=True)
+            (release / "skills" / "alpha" / "SKILL.md").write_bytes(b"release skill\n")
+            skills = root / "skills"
+            skill_dir = skills / "alpha"
+            (skill_dir / "sub").mkdir(parents=True)
+            skill_md = skill_dir / "SKILL.md"
+            helper = skill_dir / "sub" / "helper.txt"
+            skill_md.write_bytes(b"copy skill\n")
+            helper.write_bytes(b"helper\n")
+            previous = {
+                str(skill_md): {"before": {"kind": "missing"}, "current": tx.snapshot(skill_md), "routes": ["codex"]},
+                str(helper): {"before": {"kind": "missing"}, "current": tx.snapshot(helper), "routes": ["codex"]},
+            }
+            active = state / "active"
+            mutations = [
+                SimpleNamespace(path=active, content=None, link=release, mode=None, routes=("codex",)),
+                SimpleNamespace(path=skill_dir, content=None, link=active / "skills" / "alpha", mode=None, routes=("codex",)),
+            ]
+            changes = tx.differences(mutations, previous)
+            self.assertEqual(list(changes), [str(active), str(skill_md), str(helper), str(skill_dir)])
+            record = tx.history({"owned": previous}, changes, checkout=str(root), revision="r1", root=release, routes={})
+            tx.commit(state, changes, record)
+            self.assertTrue(tx.is_link(skill_dir))
+            self.assertEqual((skill_dir / "SKILL.md").read_bytes(), b"release skill\n")
+            self.assertEqual(set(record["owned"]), {str(active), str(skill_dir)})
+
+            # Simulate recovery after the junction is in place while child files sit behind it.
+            tx.save_json(state / "pending.json", {"changes": changes, "result": {"revision": "other"}})
+            self.assertTrue(tx.recover(state))
+            self.assertFalse(tx.is_link(skill_dir))
+            self.assertEqual(skill_md.read_bytes(), b"copy skill\n")
+            self.assertEqual(helper.read_bytes(), b"helper\n")
+            self.assertEqual((release / "skills" / "alpha" / "SKILL.md").read_bytes(), b"release skill\n")
+
+            # Re-apply and verify normal restore() reverts back to copies without touching release files.
+            tx.commit(state, changes, record)
+            tx.restore(state, record)
+            self.assertFalse(tx.is_link(skill_dir))
+            self.assertEqual(skill_md.read_bytes(), b"copy skill\n")
+            self.assertEqual(helper.read_bytes(), b"helper\n")
+            self.assertEqual((release / "skills" / "alpha" / "SKILL.md").read_bytes(), b"release skill\n")
+
+    def test_copy_dir_conversion_refuses_edited_and_unowned_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            state = root / "state"
+            release = state / "releases" / "r1"
+            (release / "skills" / "alpha").mkdir(parents=True)
+            (release / "skills" / "alpha" / "SKILL.md").write_bytes(b"release skill\n")
+            skill_dir = root / "skills" / "alpha"
+            skill_dir.mkdir(parents=True)
+            skill_md = skill_dir / "SKILL.md"
+            skill_md.write_bytes(b"copy skill\n")
+            previous = {
+                str(skill_md): {"before": {"kind": "missing"}, "current": tx.snapshot(skill_md), "routes": ["codex"]},
+            }
+            mutations = [
+                SimpleNamespace(path=skill_dir, content=None, link=release / "skills" / "alpha", mode=None, routes=("codex",)),
+            ]
+            skill_md.write_bytes(b"user edit\n")
+            with self.assertRaisesRegex(tx.Conflict, "Managed file changed"):
+                tx.differences(mutations, previous)
+            self.assertEqual(skill_md.read_bytes(), b"user edit\n")
+
+            skill_md.write_bytes(b"copy skill\n")
+            extra = skill_dir / "notes.md"
+            extra.write_bytes(b"mine\n")
+            with self.assertRaisesRegex(tx.Conflict, "Expected a file or link"):
+                tx.differences(mutations, previous)
+            self.assertEqual(extra.read_bytes(), b"mine\n")
+
+    def test_junction_is_recognized_as_owned_link_by_snapshot_and_verify(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            target = root / "target"
+            target.mkdir()
+            link = root / "junction"
+            link.mkdir()
+            with patch.object(Path, "is_junction", return_value=True), \
+                 patch.object(tx.os, "readlink", return_value=str(target)):
+                self.assertTrue(tx.is_link(link))
+                snap = tx.snapshot(link)
+                self.assertEqual(snap, {"kind": "link", "target": str(target)})
+                self.assertIsNone(verify_install.check_owned(link, {"current": snap}))
 
 
 class LivePaths(unittest.TestCase):

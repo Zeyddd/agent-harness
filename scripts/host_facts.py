@@ -95,7 +95,7 @@ def collect(state: Path | None = None) -> dict:
 
     def live_state(path: Path) -> str:
         try:
-            if path.is_symlink():
+            if path.is_symlink() or path.is_junction():
                 return "link:" + normal(os.readlink(path))
             if not stat.S_ISREG(path.stat().st_mode):
                 return "other"

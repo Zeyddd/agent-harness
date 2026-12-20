@@ -15,7 +15,7 @@ import tarfile
 from pathlib import Path
 
 import catalogue
-from transactions import PRIVATE_DIR_MODE, Conflict, commit, differences, history, load_json, locked, recover, restore, staging_dir
+from transactions import PRIVATE_DIR_MODE, Conflict, commit, differences, history, is_link, load_json, locked, recover, restore, staging_dir
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -146,8 +146,8 @@ def apply_revision(state: Path, args: argparse.Namespace, update: bool) -> None:
             if not args.apply or not routes:
                 return
             roots.mkdir(exist_ok=True, mode=PRIVATE_DIR_MODE)
-            if live_root.exists() or live_root.is_symlink():
-                if live_root.is_symlink() or not live_root.is_dir():
+            if live_root.exists() or is_link(live_root):
+                if is_link(live_root) or not live_root.is_dir():
                     raise Conflict(f"Invalid release destination: {live_root}")
                 verify_release(live_root, staged)
             else:
@@ -197,7 +197,7 @@ def prune_releases(state: Path, installation: dict) -> None:
                     if target.is_relative_to(roots):
                         keep.add(str(roots / target.relative_to(roots).parts[0]))
     for folder in roots.iterdir():
-        if folder.is_dir() and not folder.is_symlink() and REVISION.fullmatch(folder.name):
+        if folder.is_dir() and not is_link(folder) and REVISION.fullmatch(folder.name):
             if str(folder) not in keep:
                 # Leave this process's own revision until a later run from a retained release.
                 if ROOT != folder:
