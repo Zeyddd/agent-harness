@@ -171,33 +171,21 @@ def _is_link(path: Path) -> bool:
     return path.is_symlink() or path.is_junction()
 
 
-def _required_dirs(root: Path, files: list[Path]) -> set[Path]:
-    dirs: set[Path] = set()
-    for entry in files:
-        parent = entry.parent
-        while parent != root and parent.is_relative_to(root):
-            dirs.add(parent)
-            parent = parent.parent
-    return dirs
-
-
 def _is_owned_copy_dir(target: Path, previous: dict[str, dict[str, Any]]) -> bool:
     if _is_link(target) or not target.is_dir():
         return False
     skill_md = previous.get(str(target / "SKILL.md"))
     if skill_md is None or "claims" in skill_md or skill_md.get("before", {}).get("kind") != "missing":
         return False
-    dirs: list[Path] = []
     files: list[Path] = []
     for entry in target.rglob("*"):
         if entry.is_dir() and not _is_link(entry):
-            dirs.append(entry)
             continue
         owned = previous.get(str(entry))
         if owned is None or "claims" in owned or owned.get("before", {}).get("kind") != "missing":
             return False
         files.append(entry)
-    return set(dirs) <= _required_dirs(target, files)
+    return bool(files)
 
 
 def _check_copy_ownership(target: Path, previous: dict[str, dict[str, Any]]) -> None:
