@@ -233,7 +233,7 @@ Choose the provider, model and effort before starting work, with Auto when verif
 
 ### Update
 
-Run the update from the harness checkout on each named host, through its native shell or SSH, with `APPROVED_COMMIT` set to the full commit ID. Offline hosts stay pending. Each host needs a credential that can read the repository.
+Run the update from the harness checkout on each named host, through its native shell or SSH, with `APPROVED_COMMIT` set to the full commit ID. Offline hosts stay pending. Each host needs a credential that can read the repository. On Windows, run the shell examples below in Git Bash (shipped with Git for Windows).
 
 ```sh
 git fetch origin && git merge --ff-only "$APPROVED_COMMIT" &&
@@ -243,7 +243,7 @@ python3 scripts/harness.py install --apply &&
 python3 scripts/harness.py verify
 ```
 
-If you have divergent local commits (such as a policy edit), `git merge --ff-only` fails and the chain stops; rebase or merge them onto `"$APPROVED_COMMIT"` yourself, then retry. If HEAD is already ahead of `"$APPROVED_COMMIT"`, the merge succeeds without moving HEAD and the `test` stops the chain; keep the local commits and decide which revision is intended before installing.
+If you have divergent local commits (such as a policy edit), `git merge --ff-only` fails and the chain stops; rebase or merge them onto `"$APPROVED_COMMIT"` yourself, then approve the reconciled revision (set `APPROVED_COMMIT` to that new commit ID) before retrying. If HEAD is already ahead of `"$APPROVED_COMMIT"`, the merge succeeds without moving HEAD and the `test` stops the chain; keep the local commits and decide which revision is intended before installing.
 
 - `install` always stages committed `HEAD` from the checkout using that checkout's own installer. Keep the pinned parser path available if the change touches existing JSON or JSONC.
 - Apply at a quiet task boundary. A diverging local edit to a target file is kept and its path reported.
@@ -280,7 +280,7 @@ python3 scripts/harness.py install --apply &&
 python3 scripts/harness.py verify
 ```
 
-If the fast-forward fails because of divergent local commits, reconcile them onto `"$APPROVED_COMMIT"` as above, then retry.
+If the fast-forward fails because of divergent local commits, reconcile them onto `"$APPROVED_COMMIT"` as above and approve the reconciled revision (set `APPROVED_COMMIT` to that new commit ID) before retrying.
 
 For an offline host, a verified Git bundle can carry the pinned commit: check its full commit ID, keep the durable origin and branch, and run `install` from that checkout.
 

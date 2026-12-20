@@ -101,11 +101,13 @@ def binding_config(state: Path) -> dict:
 def running_checkout(requested: Path | None, installation: dict) -> Path:
     recorded = installation.get("checkout")
     if not (ROOT / ".git").exists():
-        hint = f" Run {Path(recorded) / 'scripts' / 'harness.py'} instead." if recorded else " Run scripts/harness.py from a git checkout."
+        hint = (f" Change into {recorded} and run python3 scripts/harness.py install --apply instead."
+                if recorded else " Change into a git checkout and run python3 scripts/harness.py install --apply.")
         raise Conflict(f"{ROOT / 'scripts' / 'harness.py'} is an installed release copy, not a git checkout.{hint}")
     if requested is not None and Path(requested).expanduser().resolve() != ROOT:
-        raise Conflict(f"--checkout names {Path(requested).expanduser().resolve()}, but this script runs from {ROOT}. "
-                       f"Run {Path(requested).expanduser().resolve() / 'scripts' / 'harness.py'} instead.")
+        resolved = Path(requested).expanduser().resolve()
+        raise Conflict(f"--checkout names {resolved}, but this script runs from {ROOT}. "
+                       f"Change into {resolved} and run python3 scripts/harness.py install --apply instead.")
     return ROOT
 
 
@@ -230,7 +232,7 @@ def behind_note(installation: dict) -> str | None:
     noun = "commit" if count == 1 else "commits"
     return (
         f"installed {revision[:7]}, main {head}: {count} {noun} behind{stale}; "
-        f"run git pull --ff-only in {checkout}, then python3 {Path(checkout) / 'scripts' / 'harness.py'} install --apply"
+        f"change into {checkout} and run git pull --ff-only, then python3 scripts/harness.py install --apply"
     )
 
 

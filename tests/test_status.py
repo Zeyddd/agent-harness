@@ -40,8 +40,8 @@ class BehindMain(unittest.TestCase):
         note = harness.behind_note({"checkout": str(self.work), "revision": self.installed})
         self.assertIn(f"installed {self.installed[:7]}", note)
         self.assertIn("2 commits behind", note)
-        self.assertIn(f"git pull --ff-only in {self.work}", note)
-        self.assertIn(f"python3 {self.work}/scripts/harness.py install --apply", note)
+        self.assertIn(f"change into {self.work} and run git pull --ff-only", note)
+        self.assertIn("python3 scripts/harness.py install --apply", note)
         self.assertNotIn("run update", note)
 
     def test_silent_when_up_to_date(self):
@@ -62,8 +62,7 @@ class BehindMain(unittest.TestCase):
         json.loads(out.getvalue())
         self.assertIn("commits behind", err.getvalue())
         self.assertIn("git pull --ff-only", err.getvalue())
-        self.assertIn("python3 ", err.getvalue())
-        self.assertIn("scripts/harness.py install --apply", err.getvalue())
+        self.assertIn("python3 scripts/harness.py install --apply", err.getvalue())
 
     def test_update_subcommand_is_removed(self):
         err = io.StringIO()
