@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import json
 import os
 import re
@@ -222,7 +223,10 @@ def _hook_items(value: Any) -> list[Any]:
             for item in entry.get("hooks") or []]
 
 
-def _antigravity_guard(route: dict[str, Any], previous: dict[str, dict[str, Any]], command: str) -> list[Mutation]:
+def _antigravity_guard(
+    route: dict[str, Any], previous: dict[str, dict[str, Any]], command: str,
+    *, retired_origins: dict[str, dict[str, Any]] | None = None,
+) -> list[Mutation]:
     """The command guard as an Antigravity hook, which also runs in T3's Full access mode.
 
     https://antigravity.google/docs/hooks: global hooks live in ~/.gemini/config/hooks.json, plugins carry their own hooks.json.
@@ -231,7 +235,7 @@ def _antigravity_guard(route: dict[str, Any], previous: dict[str, dict[str, Any]
     path = _guard_hooks(route)
     hook = {"PreToolUse": [{"matcher": "run_command", "hooks": [{"type": "command", "command": command, "timeout": 10}]}]}
     if route_kind(route) != "t3":
-        claims, keys = _JsonClaims(path, previous), ("agent-harness-guard",)
+        claims, keys = _JsonClaims(path, previous, retired_origins), ("agent-harness-guard",)
         ours = _hook_items(hook) + _hook_items(claims.prior_values.get(json.dumps(list(keys))))
         if any(item not in ours for item in _hook_items(claims.get(keys))):
             raise BindingError(f"{path}: the agent-harness-guard entry holds a hook you added or changed; "
@@ -371,6 +375,65 @@ def _origin_snapshot(path: Path, basis: bytes | None) -> dict[str, Any]:
     return {"kind": "file", "data": base64.b64encode(basis).decode("ascii"), "mode": file_mode}
 
 
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _retired_origin(path: Path, retired_origins: dict[str, dict[str, Any]] | None) -> dict[str, Any] | None:
+    if not retired_origins:
+        return None
+    record = retired_origins.get(str(path))
+    if isinstance(record, dict) and isinstance(record.get("origin"), dict):
+        return copy.deepcopy(record["origin"])
+    return None
+
+
+def _check_user_modified(prior_origin: dict[str, Any] | None, basis: bytes | None) -> bool:
+    if prior_origin is None:
+        return False
+    if prior_origin.get("user_modified"):
+        return True
+    if "written_sha256" in prior_origin:
+        if basis is None:
+            return True
+        return _sha256(basis) != prior_origin["written_sha256"]
+    return False
+
+
+def _can_delete_created(prior_origin: dict[str, Any] | None, basis: bytes | None) -> bool:
+    if prior_origin is None:
+        return False
+    if prior_origin.get("before", {}).get("kind") != "missing":
+        return False
+    if prior_origin.get("user_modified"):
+        return False
+    expected = prior_origin.get("written_sha256")
+    return bool(expected and basis is not None and _sha256(basis) == expected)
+
+
+def _lookup_nested(data: Any, keys: tuple[str, ...]) -> Any:
+    node = data
+    for key in keys:
+        if not isinstance(node, dict) or key not in node:
+            return _MISSING
+        node = node[key]
+    return node
+
+
+def _read_origin_value(prior_origin: dict[str, Any], keys: tuple[str, ...], path: Path) -> Any:
+    before = prior_origin.get("before", {})
+    if before.get("kind") != "file":
+        return _MISSING
+    raw = base64.b64decode(before["data"])
+    if not raw:
+        return _MISSING
+    try:
+        parsed = JsonSettings(raw.decode("utf-8"), path).data
+    except (UnicodeError, BindingError):
+        return _MISSING
+    return _lookup_nested(parsed, keys)
+
+
 def _same_json_bytes_meaning(left: str, right: str) -> bool:
     left_dec = json.loads(left, parse_float=Decimal)
     right_dec = json.loads(right, parse_float=Decimal)
@@ -384,7 +447,10 @@ def _same_json_bytes_meaning(left: str, right: str) -> bool:
 class _JsonClaims:
     """Values and array items the installer owns in another program's JSON settings file."""
 
-    def __init__(self, path: Path, previous: dict[str, dict[str, Any]]):
+    def __init__(
+        self, path: Path, previous: dict[str, dict[str, Any]],
+        retired_origins: dict[str, dict[str, Any]] | None = None,
+    ):
         record = previous.get(str(path))
         prior = _prior_claims(path, previous)
         self.path = path
@@ -402,12 +468,25 @@ class _JsonClaims:
         self.prior_preexisting: dict[str, list[Any]] = {
             key: list(items) for key, items in prior.get("preexisting", {}).items()
         }
+        self.prior_required: set[str] = set(prior.get("required", []))
+        self.has_preexisting_info: bool = not self.prior_enforced or "preexisting" in self.prior_claims
         self.prior_origin: dict[str, Any] | None = (
-            copy.deepcopy(record["origin"]) if record and "origin" in record else None
+            copy.deepcopy(record["origin"]) if record and "origin" in record
+            else _retired_origin(path, retired_origins)
         )
         self.existing_containers: set[str] = (
             set(self.prior_origin.get("existing_containers", [])) if self.prior_origin else set()
         )
+        self.created_containers: set[str] = (
+            set(self.prior_origin.get("created_containers", [])) if self.prior_origin else set()
+        )
+        self.replaced_values: dict[str, Any] = (
+            copy.deepcopy(self.prior_origin.get("replaced_values", {})) if self.prior_origin else {}
+        )
+        self.drifted_items: dict[str, list[Any]] = (
+            copy.deepcopy(self.prior_origin.get("drifted_items", {})) if self.prior_origin else {}
+        )
+        self.user_modified: bool = _check_user_modified(self.prior_origin, self.basis)
         self.released = set(prior.get("released", []))
         self.values: dict[str, Any] = {}
         self.items: dict[str, list[Any]] = {}
@@ -428,7 +507,7 @@ class _JsonClaims:
     def _record_existing_containers(self, keys: tuple[str, ...]) -> None:
         for depth in range(1, len(keys) + 1):
             prefix = keys[:depth]
-            if self._prefix_claimed(prefix):
+            if self._prefix_claimed(prefix) or json.dumps(list(prefix)) in self.created_containers:
                 continue
             node: Any = self.initial_data
             found = True
@@ -440,9 +519,34 @@ class _JsonClaims:
             if found and isinstance(node, (dict, list)):
                 self.existing_containers.add(json.dumps(list(prefix)))
 
+    def _record_created_containers(self, keys: tuple[str, ...]) -> None:
+        for depth in range(len(keys), 0, -1):
+            prefix = keys[:depth]
+            key = json.dumps(list(prefix))
+            if key in self.existing_containers:
+                return
+            self.created_containers.add(key)
+
+    def _prune_created_containers(self) -> bool:
+        removed = False
+        ordered = sorted(self.created_containers, key=lambda item: len(json.loads(item)), reverse=True)
+        for key in ordered:
+            if key in self.existing_containers:
+                continue
+            keys = tuple(json.loads(key))
+            if self.editor.has_comments(keys):
+                continue
+            node = self.get(keys)
+            if isinstance(node, (dict, list)) and not node:
+                self.editor.remove(keys)
+                removed = True
+        return removed
+
     def _prune_empty_parents(self, parent_keys: tuple[str, ...]) -> None:
         while parent_keys:
             if json.dumps(list(parent_keys)) in self.existing_containers:
+                return
+            if self.editor.has_comments(parent_keys):
                 return
             node = self.editor.data
             for part in parent_keys:
@@ -481,6 +585,8 @@ class _JsonClaims:
         if required:
             self.required.add(key)
             self.released.discard(key)
+            if live is not _MISSING and key not in self.prior_values and key not in self.replaced_values:
+                self.replaced_values[key] = copy.deepcopy(live)
             if not _same(live, desired):
                 self.editor.replace(keys, desired)
                 if live is not _MISSING and not (key in self.prior_values and _same(live, self.prior_values[key])):
@@ -544,6 +650,10 @@ class _JsonClaims:
                 self.released.discard(mark)
                 missing.append(item)
                 claimed.append(item)
+                if ours and not was_pre:
+                    drifted = self.drifted_items.setdefault(key, [])
+                    if not any(_same(item, recorded) for recorded in drifted):
+                        drifted.append(copy.deepcopy(item))
                 if ours or mark in prior_released:
                     self.note(keys, f"{enforced_as[0]} {json.dumps(item)} was missing and was added back; "
                                     f"{enforced_as[1]}")
@@ -587,13 +697,25 @@ class _JsonClaims:
                 keys = tuple(json.loads(key))
                 live = self.get(keys)
                 if _same(live, prior):
-                    self.editor.remove(keys)
+                    restore_value = self.replaced_values.get(key, _MISSING)
+                    if (restore_value is _MISSING and key in self.prior_required
+                            and self.prior_origin is not None
+                            and "replaced_values" not in self.prior_origin
+                            and self.prior_origin.get("before", {}).get("kind") == "file"):
+                        restore_value = _read_origin_value(self.prior_origin, keys, self.path)
+                    if restore_value is not _MISSING:
+                        self.editor.replace(keys, copy.deepcopy(restore_value))
+                    else:
+                        self.editor.remove(keys)
+                        if self.prior_origin is not None:
+                            if uninstall:
+                                self._prune_empty_parents(keys[:-1])
+                            else:
+                                self._record_created_containers(keys[:-1])
                     removed_any = True
-                    if uninstall and self.prior_origin is not None:
-                        self._prune_empty_parents(keys[:-1])
                 elif uninstall and live is not _MISSING:
                     self.kept.append({"path": str(self.path), "reason": f"{_shown(keys)} changed since install"})
-        has_preexisting_info = "preexisting" in self.prior_claims
+        has_preexisting_info = self.has_preexisting_info
         for key, prior in self.prior_items.items():
             if key not in self.wanted:
                 keys = tuple(json.loads(key))
@@ -618,12 +740,15 @@ class _JsonClaims:
                             self.kept.append({"path": str(self.path),
                                               "reason": f"{_shown(keys)} item existed before install"})
                         continue
-                    if uninstall and is_enforced and not has_preexisting_info:
+                    if is_enforced and not has_preexisting_info:
                         if index is not None:
-                            self.kept.append({
-                                "path": str(self.path),
-                                "reason": f"{_shown(keys)} enforced item may have existed before install (older record)",
-                            })
+                            if uninstall:
+                                self.kept.append({
+                                    "path": str(self.path),
+                                    "reason": f"{_shown(keys)} enforced item may have existed before install (older record)",
+                                })
+                            else:
+                                self.note(keys, "enforced item may have existed before install (older record); kept")
                         continue
                     if index is not None:
                         self.editor.remove_item(keys, index)
@@ -634,10 +759,25 @@ class _JsonClaims:
                             "path": str(self.path),
                             "reason": f"{_shown(keys)} entry no longer matches since install (edited or removed)",
                         })
-                if (uninstall and removed_from_array and not self.get(keys)
-                        and self.prior_origin is not None and key not in self.existing_containers):
-                    self.editor.remove(keys)
-                    self._prune_empty_parents(keys[:-1])
+                if (removed_from_array and not self.get(keys)
+                        and self.prior_origin is not None and key not in self.existing_containers
+                        and not self.editor.has_comments(keys)):
+                    if uninstall:
+                        self.editor.remove(keys)
+                        self._prune_empty_parents(keys[:-1])
+                    else:
+                        self._record_created_containers(keys)
+        if uninstall and self.prior_origin is not None and self.created_containers:
+            if self._prune_created_containers():
+                removed_any = True
+        if uninstall:
+            for key, drifted in self.drifted_items.items():
+                if drifted:
+                    keys = tuple(json.loads(key))
+                    self.kept.append({
+                        "path": str(self.path),
+                        "reason": f"{_shown(keys)} entry no longer matches since install (edited or removed before reinstall)",
+                    })
         # A release lasts as long as the file stays bound, even if one field is briefly unbound.
         released = sorted(self.released) if self.wanted else []
         claims = {"values": self.values, "items": self.items, "blocks": {}, "released": released}
@@ -645,24 +785,46 @@ class _JsonClaims:
             claims["required"] = sorted(self.required)
         if self.enforced:
             claims["enforced"] = self.enforced
-            claims["preexisting"] = self.preexisting
+            if self.has_preexisting_info:
+                claims["preexisting"] = self.preexisting
         if uninstall:
             if self.prior_origin is not None:
                 before = self.prior_origin.get("before", {"kind": "missing"})
                 if before["kind"] == "missing":
-                    content_bytes = (
-                        None if removed_any and not self.editor.data
-                        else self.editor.render().encode("utf-8") if self.editor.changed
-                        else self.basis
-                    )
+                    if (removed_any or self.prior_record is None) and not self.editor.data:
+                        if _can_delete_created(self.prior_origin, self.basis):
+                            content_bytes = None
+                        else:
+                            content_bytes = self.editor.render().encode("utf-8") if self.editor.changed else self.basis
+                            self.kept.append({
+                                "path": str(self.path),
+                                "reason": "file changed since install; harness entries removed and file kept",
+                            })
+                    elif self.editor.changed:
+                        content_bytes = self.editor.render().encode("utf-8")
+                    else:
+                        content_bytes = self.basis
                 else:
                     before_bytes = base64.b64decode(before["data"])
                     if self.editor.changed:
                         rendered = self.editor.render()
-                        if self.editor.strict and _same_json_bytes_meaning(rendered, before_bytes.decode("utf-8")):
+                        if before_bytes == b"" and not self.editor.data and not self.user_modified:
+                            content_bytes = before_bytes
+                        elif (before_bytes != b"" and self.editor.strict
+                              and _same_json_bytes_meaning(rendered, before_bytes.decode("utf-8"))):
                             content_bytes = before_bytes
                         else:
                             content_bytes = rendered.encode("utf-8")
+                    elif self.prior_record is None and self.basis is not None and not self.user_modified:
+                        if before_bytes == b"" and not self.editor.data:
+                            content_bytes = before_bytes
+                        elif (before_bytes != b"" and self.editor.strict
+                              and "written_sha256" in self.prior_origin
+                              and _sha256(self.basis) == self.prior_origin["written_sha256"]
+                              and _same_json_bytes_meaning(self.live, before_bytes.decode("utf-8"))):
+                            content_bytes = before_bytes
+                        else:
+                            content_bytes = self.basis
                     else:
                         content_bytes = self.basis
             else:
@@ -671,15 +833,27 @@ class _JsonClaims:
                 content_bytes = self.editor.render().encode("utf-8") if self.editor.changed else self.basis
             return Mutation(self.path, (route,), content=content_bytes, basis=self.basis, claims=claims,
                             fmt="json", notes=tuple(self.notes), kept=tuple(self.kept))
+        content = None if self.basis is None and not self.editor.changed else self.editor.render()
+        content_bytes = None if content is None else content.encode("utf-8")
         origin = None
         if self.prior_origin is not None:
             origin = copy.deepcopy(self.prior_origin)
-            origin["existing_containers"] = sorted(self.existing_containers)
         elif self.prior_record is None and (self.basis is not None or self.editor.changed):
             origin = {"existed": self.basis is not None, "before": _origin_snapshot(self.path, self.basis)}
+        if origin is not None:
             origin["existing_containers"] = sorted(self.existing_containers)
-        content = None if self.basis is None and not self.editor.changed else self.editor.render()
-        return Mutation(self.path, (route,), content=None if content is None else content.encode("utf-8"),
+            if self.created_containers:
+                origin["created_containers"] = sorted(self.created_containers)
+            if self.replaced_values:
+                origin["replaced_values"] = self.replaced_values
+            if self.drifted_items:
+                origin["drifted_items"] = self.drifted_items
+            if self.user_modified:
+                origin["user_modified"] = True
+            elif content_bytes is not None:
+                origin["written_sha256"] = _sha256(content_bytes)
+                origin.pop("user_modified", None)
+        return Mutation(self.path, (route,), content=content_bytes,
                         basis=self.basis, claims=claims, fmt="json", notes=tuple(self.notes), origin=origin)
 
 
@@ -691,7 +865,10 @@ def _same_lines(live: str | None, recorded: str) -> bool:
 class _TextClaims:
     """Marked blocks the installer owns in a text file it shares with the user."""
 
-    def __init__(self, path: Path, previous: dict[str, dict[str, Any]]):
+    def __init__(
+        self, path: Path, previous: dict[str, dict[str, Any]],
+        retired_origins: dict[str, dict[str, Any]] | None = None,
+    ):
         record = previous.get(str(path))
         prior = _prior_claims(path, previous)
         self.path = path
@@ -702,8 +879,13 @@ class _TextClaims:
         self.prior_record = record
         self.prior: dict[str, str] = dict(prior.get("blocks", {}))
         self.prior_origin: dict[str, Any] | None = (
-            copy.deepcopy(record["origin"]) if record and "origin" in record else None
+            copy.deepcopy(record["origin"]) if record and "origin" in record
+            else _retired_origin(path, retired_origins)
         )
+        self.block_separators: dict[str, str] = (
+            dict(self.prior_origin.get("block_separators", {})) if self.prior_origin else {}
+        )
+        self.user_modified: bool = _check_user_modified(self.prior_origin, self.basis)
         self.released = set(prior.get("released", []))
         self.blocks: dict[str, str] = {}
         self.required: set[str] = set()
@@ -717,10 +899,13 @@ class _TextClaims:
         for start, body in self.prior.items():
             head, live_body, tail = split_block(text, start, start.replace("BEGIN", "END", 1))
             if _same_lines(live_body, body):
-                text = self._joined(head, tail)
+                text = self._joined(head, tail, start=start)
         return text
 
-    def _joined(self, head: str, tail: str) -> str:
+    def _joined(self, head: str, tail: str, *, start: str | None = None) -> str:
+        if not tail and start is not None and start in self.block_separators:
+            sep = self.block_separators[start]
+            return head[:-len(sep)] if sep and head.endswith(sep) else head
         if tail and head.endswith(self.newline * 2):
             return head + tail
         if not tail and head.endswith(self.newline * 2):
@@ -747,10 +932,11 @@ class _TextClaims:
         if live_body is not None:
             if prior is not None and _same_lines(live_body, prior):
                 if body is None:
-                    self.text = self._joined(head, tail)
+                    self.text = self._joined(head, tail, start=start)
+                    self.block_separators.pop(start, None)
                     return
                 managed = start + self.newline + body + end + self.newline
-                self.text = managed + self._joined(head, tail) if top else head + managed + tail
+                self.text = managed + self._joined(head, tail, start=start) if top else head + managed + tail
                 self.blocks[start] = body
                 return
             if prior is not None:
@@ -776,12 +962,27 @@ class _TextClaims:
             self.text = managed + self.text
         else:
             text = self.text
+            sep = ""
             if text and not text.endswith(("\n", "\r")):
-                text += self.newline
-            if text and not text.endswith(self.newline * 2):
-                text += self.newline
-            self.text = text + managed
+                sep += self.newline
+            if text and not (text + sep).endswith(self.newline * 2):
+                sep += self.newline
+            self.text = text + sep + managed
+            self.block_separators[start] = sep
         self.blocks[start] = body
+
+    def _restore_text_bytes(self, before_bytes: bytes) -> bytes:
+        before_text = before_bytes.decode("utf-8")
+        if (
+            self.text == before_text
+            or (not before_text.endswith(("\n", "\r"))
+                and self.text.endswith(self.newline)
+                and self.text[:-len(self.newline)] == before_text)
+            or (before_text.endswith(self.newline * 2)
+                and self.text + self.newline == before_text)
+        ):
+            return before_bytes
+        return self.text.encode("utf-8")
 
     def finish(self, route: str, *, uninstall: bool = False) -> Mutation:
         if uninstall and self.basis is None:
@@ -797,7 +998,8 @@ class _TextClaims:
                 if live_body is None:
                     continue
                 if _same_lines(live_body, body):
-                    self.text = self._joined(head, tail)
+                    self.text = self._joined(head, tail, start=start)
+                    self.block_separators.pop(start, None)
                     removed_any = True
                 elif uninstall:
                     self.kept.append({"path": str(self.path), "reason": f"block {start!r} edited since install"})
@@ -819,16 +1021,7 @@ class _TextClaims:
                     if before["kind"] == "missing":
                         content_bytes = None if not self.text else self.text.encode("utf-8")
                     else:
-                        before_bytes = base64.b64decode(before["data"])
-                        before_text = before_bytes.decode("utf-8")
-                        if self.text == before_text or (
-                            not before_text.endswith(("\n", "\r"))
-                            and self.text.endswith(self.newline)
-                            and self.text[:-len(self.newline)] == before_text
-                        ):
-                            content_bytes = before_bytes
-                        else:
-                            content_bytes = self.text.encode("utf-8")
+                        content_bytes = self._restore_text_bytes(base64.b64decode(before["data"]))
                 else:
                     if not self.text:
                         self.kept.append({"path": str(self.path),
@@ -836,16 +1029,41 @@ class _TextClaims:
                         content_bytes = b""
                     else:
                         content_bytes = self.text.encode("utf-8")
+            elif self.prior_record is None and self.prior_origin is not None and self.basis is not None:
+                before = self.prior_origin.get("before", {"kind": "missing"})
+                if before["kind"] == "missing":
+                    if not self.text and _can_delete_created(self.prior_origin, self.basis):
+                        content_bytes = None
+                    else:
+                        content_bytes = self.basis
+                        if not self.text or self.user_modified:
+                            self.kept.append({
+                                "path": str(self.path),
+                                "reason": "file changed since install; harness entries removed and file kept",
+                            })
+                else:
+                    before_bytes = base64.b64decode(before["data"])
+                    content_bytes = self._restore_text_bytes(before_bytes) if not self.user_modified else self.basis
             else:
                 content_bytes = self.basis
             return Mutation(self.path, (route,), content=content_bytes, basis=self.basis, claims=claims,
                             fmt="text", notes=tuple(self.notes), kept=tuple(self.kept))
+        content = None if self.basis is None and not self.text else self.text.encode("utf-8")
         origin = None
         if self.prior_origin is not None:
             origin = copy.deepcopy(self.prior_origin)
         elif self.prior_record is None and (self.basis is not None or self.text):
             origin = {"existed": self.basis is not None, "before": _origin_snapshot(self.path, self.basis)}
-        content = None if self.basis is None and not self.text else self.text.encode("utf-8")
+        if origin is not None:
+            if self.block_separators:
+                origin["block_separators"] = dict(self.block_separators)
+            else:
+                origin.pop("block_separators", None)
+            if self.user_modified:
+                origin["user_modified"] = True
+            elif content is not None:
+                origin["written_sha256"] = _sha256(content)
+                origin.pop("user_modified", None)
         return Mutation(self.path, (route,), content=content,
                         basis=self.basis, claims=claims, fmt="text", notes=tuple(self.notes), origin=origin)
 
@@ -937,10 +1155,13 @@ def _codex_tool_lines(existing: dict[str, Any], location: Path, servers: dict[st
     return lines
 
 
-def _antigravity_tools(route: dict[str, Any], previous: dict[str, dict[str, Any]],
-                       servers: dict[str, dict[str, Any]]) -> Mutation:
+def _antigravity_tools(
+    route: dict[str, Any], previous: dict[str, dict[str, Any]],
+    servers: dict[str, dict[str, Any]],
+    *, retired_origins: dict[str, dict[str, Any]] | None = None,
+) -> Mutation:
     path = _absolute(route.get("tool_settings"), f"{route['id']} tool server settings")
-    claims = _JsonClaims(path, previous)
+    claims = _JsonClaims(path, previous, retired_origins)
     for name, spec in servers.items():
         claims.value(("mcpServers", name), {"serverUrl": spec["url"]})
     return claims.finish(route["id"])
@@ -963,6 +1184,7 @@ def _provider_settings(
     servers: dict[str, dict[str, Any]] | None = None,
     python: Path | None = None,
     guard: bool = False,
+    retired_origins: dict[str, dict[str, Any]] | None = None,
 ) -> list[Mutation]:
     python = python or Path(sys.executable)
     if servers and route["provider"] not in ("claude", "codex"):
@@ -986,12 +1208,12 @@ def _provider_settings(
         if not isinstance(config, dict) and not servers and not extras.wanted(route):
             raise BindingError(f"{route_id} has no verified native permission capability")
         return [_codex_settings(path, route_id, previous, config, servers or {},
-                                route=route, live=live, python=python)]
+                                route=route, live=live, python=python, retired_origins=retired_origins)]
     managed = provider == "claude" and (route.get("hooks") or route.get("helper_agents"))
     if not isinstance(config, dict) and not (provider == "claude" and config is None
                                              and (servers or managed or guard)):
         raise BindingError(f"{route_id} has no verified native permission capability")
-    claims = _JsonClaims(path, previous)
+    claims = _JsonClaims(path, previous, retired_origins)
     additions = []
     if provider == "claude":
         if config is not None:
@@ -1030,8 +1252,9 @@ def _codex_settings(
     config: dict[str, Any] | None,
     servers: dict[str, dict[str, Any]] | None = None,
     *, route: dict[str, Any] | None = None, live: Path | None = None, python: Path | None = None,
+    retired_origins: dict[str, dict[str, Any]] | None = None,
 ) -> Mutation:
-    claims = _TextClaims(path, previous)
+    claims = _TextClaims(path, previous, retired_origins)
     try:
         existing = tomllib.loads(claims.user_text())
     except tomllib.TOMLDecodeError as error:
@@ -1062,13 +1285,14 @@ def _codex_settings(
 def _t3_settings(
     route: dict[str, Any], previous: dict[str, dict[str, Any]],
     instructions: dict[Path, str], t3_instructions: dict[Path, list[str]],
+    *, retired_origins: dict[str, dict[str, Any]] | None = None,
 ) -> list[Mutation]:
     if "t3_settings" not in route:
         return []
     route_id = route["id"]
     consumers = [route_id]
     path = _absolute(route["t3_settings"], f"{route_id} T3 server settings")
-    editor = _JsonClaims(path, previous)
+    editor = _JsonClaims(path, previous, retired_origins)
     editor.value(("defaultRuntimeMode",), "auto")
     editor.value(("requireConnectDeviceApproval",), True)
     if "t3_model_selection" in route:
@@ -1139,8 +1363,11 @@ def _codex_rules(route: dict[str, Any], previous: dict[str, dict[str, Any]]) -> 
     return _owned_file(path, (route["id"],), merge_guard.codex_rules(), previous, mode=0o644)
 
 
-def _git_guard(guard: dict[str, Any], state: Path, previous: dict[str, dict[str, Any]],
-               routes: tuple[str, ...]) -> list[Mutation]:
+def _git_guard(
+    guard: dict[str, Any], state: Path, previous: dict[str, dict[str, Any]],
+    routes: tuple[str, ...],
+    *, retired_origins: dict[str, dict[str, Any]] | None = None,
+) -> list[Mutation]:
     """The pre-push guard files and the include block that enables them in the user's git config."""
     if "git_config" not in guard:
         return []
@@ -1148,7 +1375,7 @@ def _git_guard(guard: dict[str, Any], state: Path, previous: dict[str, dict[str,
     mode = merge_guard.hook_mode(guard.get("git_hook"))
     base = state / "git-hooks"
     included = base / "gitconfig"
-    claims = _TextClaims(config_path, previous)
+    claims = _TextClaims(config_path, previous, retired_origins)
     begin, end = merge_guard.GIT_CONFIG_BLOCK
     files: list[Mutation] = []
     if mode == "off":
@@ -1172,10 +1399,12 @@ def plan(
     *,
     live_root: Path | None = None,
     uninstall: bool = False,
+    retired_origins: dict[str, dict[str, Any]] | None = None,
 ) -> list[Mutation]:
     """Plan only routes already bound by host observation and validate shared targets."""
     state = _absolute(state_dir, "host state")
     previous = previous or {}
+    retired_origins = retired_origins or {}
     routes = binding_config.get("routes", [])
     if not isinstance(routes, list):
         raise BindingError("provider route inventory must be a list")
@@ -1187,9 +1416,24 @@ def plan(
             path = Path(location)
             if "claims" not in record:
                 continue
-            retiring = _JsonClaims(path, previous) if record.get("format") == "json" else _TextClaims(path, previous)
+            retiring = (
+                _JsonClaims(path, previous, retired_origins) if record.get("format") == "json"
+                else _TextClaims(path, previous, retired_origins)
+            )
             route_id = record["routes"][0] if record.get("routes") else "uninstall"
             retired.append(replace(retiring.finish(route_id, uninstall=True), routes=tuple(record["routes"])))
+        for location, record in retired_origins.items():
+            if location in previous:
+                continue
+            path = Path(location)
+            if not path.exists() and not path.is_symlink():
+                continue
+            retiring = (
+                _JsonClaims(path, previous, retired_origins) if record.get("format") == "json"
+                else _TextClaims(path, previous, retired_origins)
+            )
+            route_id = record["routes"][0] if record.get("routes") else "uninstall"
+            retired.append(replace(retiring.finish(route_id, uninstall=True), routes=tuple(record.get("routes", []))))
         return retired
     revision = _absolute(revision_root, "staged source")
     release = None if live_root is None else _absolute(live_root, "release folder")
@@ -1231,7 +1475,7 @@ def plan(
                     body = T3_POLICY.rstrip()
                 else:
                     body = _policy(policy, live, state, binding_config, t3=path in t3_instructions)
-                claims = _TextClaims(path, previous)
+                claims = _TextClaims(path, previous, retired_origins)
                 if dedicated and not path.exists():
                     claims.prior.pop(BEGIN, None)
                     claims.released.discard(f"block:{BEGIN}")
@@ -1253,17 +1497,18 @@ def plan(
                 raise BindingError("tool_servers must be true or false")
             servers = _tool_servers(revision, route["provider"]) if tools else None
             if tools and route["provider"] == "antigravity":
-                assignments.append(_antigravity_tools(route, previous, servers))
+                assignments.append(_antigravity_tools(route, previous, servers, retired_origins=retired_origins))
             elif tools and route["provider"] not in ("claude", "codex"):
                 raise BindingError(f"{route['provider']} has no tool server binding")
             assignments.extend(_provider_settings(route, live, state, previous, servers=servers, python=python,
-                                                  guard=guard is not None))
+                                                  guard=guard is not None, retired_origins=retired_origins))
             if guard is not None and route["provider"] == "codex" and "settings" in route:
                 assignments.append(_codex_rules(route, previous))
-            assignments.extend(_t3_settings(route, previous, instructions, t3_instructions))
+            assignments.extend(_t3_settings(route, previous, instructions, t3_instructions,
+                                            retired_origins=retired_origins))
             if guard is not None and route["provider"] == "antigravity":
                 command = extras.script_command(python, live, "guard_commands.py", cmd_exe=os.name == "nt")
-                assignments.extend(_antigravity_guard(route, previous, command))
+                assignments.extend(_antigravity_guard(route, previous, command, retired_origins=retired_origins))
             assignments.extend(_discovery(revision, live, route, previous))
         except BindingError as error:
             raise BindingError(f"{route_id}: {error}") from error
@@ -1276,7 +1521,7 @@ def plan(
                 raise BindingError(f"routes disagree about their shared binding at {mutation.path}")
             merged[mutation.path] = replace(existing, routes=(*existing.routes, route_id))
     if guard is not None:
-        for mutation in _git_guard(guard, state, previous, tuple(sorted(ids))):
+        for mutation in _git_guard(guard, state, previous, tuple(sorted(ids)), retired_origins=retired_origins):
             if mutation.path in merged:
                 raise BindingError(f"routes disagree about their shared binding at {mutation.path}")
             merged[mutation.path] = mutation
@@ -1288,6 +1533,9 @@ def plan(
         path = Path(location)
         if "claims" not in record or path in merged:
             continue
-        retiring = _JsonClaims(path, previous) if record.get("format") == "json" else _TextClaims(path, previous)
+        retiring = (
+            _JsonClaims(path, previous, retired_origins) if record.get("format") == "json"
+            else _TextClaims(path, previous, retired_origins)
+        )
         merged[path] = replace(retiring.finish(record["routes"][0]), routes=tuple(record["routes"]))
     return list(merged.values())

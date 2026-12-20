@@ -185,14 +185,41 @@ class JsonSettings:
             index = next((i for i, candidate in enumerate(model.keys) if self.load_model(candidate) == key), None)
             if index is None:
                 raise BindingError(f"could not locate JSON setting {'.'.join(keys)} in the source")
-            removed = model.values[index]
+            removed_key, removed = model.keys[index], model.values[index]
             del model.keys[index], model.values[index]
             if model.keys and index == len(model.keys) and model.trailing_comma is None:
                 model.values[-1].wsc_after = _kept_comments(model.values[-1].wsc_after) + removed.wsc_after
             if not model.keys:
                 model.trailing_comma = None
+                comments = (
+                    _kept_comments(removed_key.wsc_before)
+                    + _kept_comments(getattr(removed, "leading_wsc", []))
+                    + _kept_comments(removed.wsc_after)
+                )
+                if comments:
+                    leading = list(model.leading_wsc)
+                    if not leading or not (isinstance(leading[-1], str) and leading[-1].endswith("\n")):
+                        leading.append("\n")
+                    for comment in comments:
+                        leading.append(comment)
+                        leading.append("\n")
+                    model.leading_wsc = leading
         del data[key]
         self.changed = True
+
+    def has_comments(self, keys: tuple[str, ...]) -> bool:
+        """True if an empty JSONC object or array node still carries comment tokens."""
+        if self.new or self.strict:
+            return False
+        node: Any = self.document.value
+        for key in keys:
+            if not isinstance(node, dict) and not hasattr(node, "key_value_pairs"):
+                return False
+            try:
+                node = self._field(node, key)
+            except BindingError:
+                return False
+        return bool(_kept_comments(getattr(node, "leading_wsc", [])))
 
     def remove_item(self, keys: tuple[str, ...], index: int) -> None:
         """Delete one array element the binding inserted earlier, keeping the surrounding tokens."""

@@ -28,6 +28,7 @@ from transactions import (  # noqa: E402
     prune_dirs,
     recover,
     save_json,
+    snapshot,
     write,
 )
 
@@ -38,13 +39,16 @@ CONTROL_DIRS = {"installer-deps", "releases"}
 def _inside(location: str, folder: Path) -> bool:
     resolved_folder = folder.resolve()
     path = Path(location)
+    if path == folder:
+        return True
     try:
-        return path.resolve().is_relative_to(resolved_folder)
+        candidate = path.parent.resolve() / path.name if is_link(path) else path.resolve()
     except OSError:
-        return Path(os.path.abspath(location)).is_relative_to(resolved_folder)
+        candidate = Path(os.path.abspath(location))
+    return candidate.is_relative_to(resolved_folder)
 
 
-def _check_release(release_dir: Path, checkout: str | None) -> list[dict]:
+def _check_release(release_dir: Path, checkout: str | None, *, allow_missing: bool = False) -> list[dict]:
     if is_link(release_dir) or not release_dir.is_dir():
         return [{"path": str(release_dir), "reason": "release path is not a regular directory"}]
     if not checkout or not Path(checkout).is_dir():
@@ -106,7 +110,8 @@ def _check_release(release_dir: Path, checkout: str | None) -> list[dict]:
         if rel not in expected_files:
             findings.append({"path": full, "reason": "extra file inside installed release"})
         elif rel not in actual_files:
-            findings.append({"path": full, "reason": "missing from installed release"})
+            if not allow_missing:
+                findings.append({"path": full, "reason": "missing from installed release"})
         elif actual_files[rel] != expected_files[rel]:
             findings.append({"path": full, "reason": "modified inside installed release"})
     for rel in sorted(actual_dirs - expected_dirs):
@@ -114,7 +119,9 @@ def _check_release(release_dir: Path, checkout: str | None) -> list[dict]:
     return findings
 
 
-def _inspect_state(state: Path, installation: dict, changes: dict, kept: list[dict]) -> list[dict]:
+def _inspect_state(
+    state: Path, installation: dict, changes: dict, kept: list[dict], *, allow_missing_release: bool = False,
+) -> list[dict]:
     findings: list[dict] = []
     already_kept = {entry["path"] for entry in kept if entry["reason"] != "already removed"}
     releases_dir = state / "releases"
@@ -124,7 +131,9 @@ def _inspect_state(state: Path, installation: dict, changes: dict, kept: list[di
         else:
             for entry in sorted(releases_dir.iterdir()):
                 if REVISION.fullmatch(entry.name):
-                    findings.extend(_check_release(entry, installation.get("checkout")))
+                    findings.extend(
+                        _check_release(entry, installation.get("checkout"), allow_missing=allow_missing_release)
+                    )
                 else:
                     findings.append({"path": str(entry), "reason": "unexpected item inside releases folder"})
 
@@ -174,20 +183,6 @@ def _inspect_state(state: Path, installation: dict, changes: dict, kept: list[di
     return findings
 
 
-def _empty_result(installation: dict) -> dict:
-    result = {
-        "checkout": installation.get("checkout"),
-        "revision": installation.get("revision"),
-        "root": installation.get("root"),
-        "routes": {},
-        "owned": {},
-        "previous": None,
-    }
-    if "created_dirs" in installation:
-        result["created_dirs"] = list(installation["created_dirs"])
-    return result
-
-
 def plan_uninstall(
     state: Path,
     installation: dict,
@@ -196,13 +191,11 @@ def plan_uninstall(
 ) -> tuple[dict, dict, list[dict], list[str], bool]:
     """Compute (changes, result_record, kept, notes, remove_state_dir) without modifying disk."""
     previous = installation.get("owned", {})
+    retired_origins = installation.get("retired_origins") or {}
     kept: list[dict] = []
     notes: list[str] = []
 
-    if cleanup_pending and not previous:
-        return {}, _empty_result(installation), kept, notes, True
-
-    mutations = plan(state, {"routes": []}, state, previous, uninstall=True)
+    mutations = plan(state, {"routes": []}, state, previous, uninstall=True, retired_origins=retired_origins)
     for mutation in mutations:
         kept.extend(mutation.kept)
         notes.extend(mutation.notes)
@@ -211,9 +204,10 @@ def plan_uninstall(
     if "created_dirs" not in installation:
         notes.append("Installation record does not list created directories; leaving empty directories untouched.")
 
-    if not cleanup_pending:
-        state_findings = _inspect_state(state, installation, changes, kept)
-        kept.extend(state_findings)
+    state_findings = _inspect_state(
+        state, installation, changes, kept, allow_missing_release=cleanup_pending,
+    )
+    kept.extend(state_findings)
 
     kept_in_state = sorted({
         entry["path"]
@@ -232,6 +226,12 @@ def plan_uninstall(
         elif "claims" in record and _inside(location, state) and location in kept_paths:
             remaining_owned[location] = record
 
+    remaining_retired = {
+        location: record
+        for location, record in retired_origins.items()
+        if location in kept_paths and _inside(location, state)
+    }
+
     result = {
         "checkout": installation.get("checkout"),
         "revision": installation.get("revision"),
@@ -242,6 +242,8 @@ def plan_uninstall(
     }
     if "created_dirs" in installation:
         result["created_dirs"] = list(installation["created_dirs"])
+    if remaining_retired:
+        result["retired_origins"] = remaining_retired
     return changes, result, kept, notes, remove_state
 
 
@@ -279,8 +281,8 @@ def _classify_report(
     }
 
 
-def _cleanup_state_locked(state: Path) -> None:
-    """Delete state contents while holding the lock, removing recovery records last."""
+def _cleanup_state_locked(state: Path, lock) -> None:
+    """Delete state contents while holding the lock, restoring recovery records if final removal fails."""
     pending_path = state / "pending.json"
     if not pending_path.exists():
         save_json(pending_path, {"phase": "cleanup"})
@@ -293,12 +295,29 @@ def _cleanup_state_locked(state: Path) -> None:
             shutil.rmtree(child)
         else:
             child.unlink()
-    (state / "bindings.json").unlink(missing_ok=True)
-    pending_path.unlink(missing_ok=True)
-    (state / "installation.json").unlink(missing_ok=True)
-    if os.name != "nt":
-        (state / "installer.lock").unlink(missing_ok=True)
-        state.rmdir()
+    recovery = {
+        path: snapshot(path)
+        for path in (state / "bindings.json", pending_path, state / "installation.json")
+        if path.exists()
+    }
+    try:
+        (state / "bindings.json").unlink(missing_ok=True)
+        pending_path.unlink(missing_ok=True)
+        (state / "installation.json").unlink(missing_ok=True)
+        lock.remove_dir()
+    except OSError:
+        for path, snap in recovery.items():
+            if not path.exists():
+                try:
+                    write(path, snap)
+                except OSError:
+                    pass
+        if not pending_path.exists():
+            try:
+                save_json(pending_path, {"phase": "cleanup"})
+            except OSError:
+                pass
+        raise
 
 
 def run(state: Path, apply: bool) -> int:
@@ -323,8 +342,7 @@ def run(state: Path, apply: bool) -> int:
         raise Conflict(f"No installation is recorded in {state}.")
 
     notes: list[str] = []
-    removed_dir = False
-    with locked(state):
+    with locked(state) as lock:
         cleanup_pending = False
         if pending_path.exists():
             journal = load_json(pending_path, {})
@@ -343,22 +361,20 @@ def run(state: Path, apply: bool) -> int:
         commit(state, changes, result)
         if "created_dirs" in installation:
             failures = prune_dirs(installation["created_dirs"], state)
-            notes.extend(failures)
+            if failures:
+                if remove_state or cleanup_pending:
+                    save_json(pending_path, {"phase": "cleanup"})
+                for failure in failures:
+                    print(f"harness: {failure}", file=sys.stderr)
+                return 1
+        if cleanup_pending and not remove_state:
+            save_json(pending_path, {"phase": "cleanup"})
         if remove_state:
             try:
-                _cleanup_state_locked(state)
-                removed_dir = os.name != "nt"
+                _cleanup_state_locked(state, lock)
             except OSError as error:
                 print(f"harness: could not remove state folder {state}: {error}", file=sys.stderr)
                 return 1
-
-    if remove_state and not removed_dir:
-        try:
-            (state / "installer.lock").unlink(missing_ok=True)
-            state.rmdir()
-        except OSError as error:
-            print(f"harness: could not remove state folder {state}: {error}", file=sys.stderr)
-            return 1
 
     report = _classify_report(changes, installation, kept, notes, state, remove_state, applied=True)
     print(json.dumps(report, indent=2))

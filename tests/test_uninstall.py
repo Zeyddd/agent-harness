@@ -135,7 +135,10 @@ class UninstallTests(unittest.TestCase):
         installation = tx.load_json(self.state / "installation.json", {})
         previous = installation.get("owned", {})
         with patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.claude)}):
-            mutations = plan(live, config, self.state, previous, live_root=live)
+            mutations = plan(
+                live, config, self.state, previous,
+                live_root=live, retired_origins=installation.get("retired_origins"),
+            )
         changes = tx.differences(mutations, previous)
         routes = {route["id"]: {"revision": rev, "root": str(live)} for route in config["routes"]}
         result = tx.history(installation, changes, checkout=str(self.repo), revision=rev, root=live, routes=routes)
@@ -658,6 +661,304 @@ class UninstallTests(unittest.TestCase):
         after = json.loads(settings.read_text(encoding="utf-8"))
         self.assertIn(rule, after.get("permissions", {}).get("deny", []))
         self.assertTrue(report["kept"])
+
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "POSIX non-root chmod test")
+    def test_finding1_resuming_cleanup_keeps_new_state_file_and_edited_release_skill(self):
+        deps = self.state / "installer-deps"
+        deps.mkdir()
+        (deps / "marker.txt").write_text("dep\n", encoding="utf-8")
+        self._install(self._base_config(delivery="link"))
+        deps.chmod(0o500)
+        self.addCleanup(lambda: deps.chmod(0o700) if deps.exists() else None)
+
+        code, _, _ = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 1)
+        deps.chmod(0o700)
+
+        # User adds a personal file inside state between retry attempts.
+        personal = self.state / "personal-notes.txt"
+        personal.write_text("keep me\n", encoding="utf-8")
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertIsNone(report["remove_state_dir"])
+        self.assertIn(str(personal), {entry["path"] for entry in report["kept"]})
+        self.assertTrue(personal.exists())
+        self.assertEqual(personal.read_text(encoding="utf-8"), "keep me\n")
+
+        # Remove personal file, edit an installed release SKILL.md, and retry.
+        personal.unlink()
+        release_skill = self.state / "releases" / self.revision / "skills" / "alpha" / "SKILL.md"
+        edited_skill = release_skill.read_text(encoding="utf-8") + "\nuser edit\n"
+        release_skill.write_text(edited_skill, encoding="utf-8")
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertIsNone(report["remove_state_dir"])
+        self.assertIn(str(release_skill), {entry["path"] for entry in report["kept"]})
+        self.assertEqual(release_skill.read_text(encoding="utf-8"), edited_skill)
+
+    def test_finding2_upgrade_from_old_record_preserves_preexisting_deny_rule(self):
+        rule = "Bash(git push *--force*)"
+        settings = self.claude / "settings.json"
+        settings.write_text(
+            json.dumps({"theme": "dark", "permissions": {"deny": [rule]}}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        config = self._base_config(
+            delivery="link",
+            merge_guard={"git_config": str(self.home / ".gitconfig"), "git_hook": "config"},
+        )
+        with patch("adapters.merge_guard.git_version", return_value=(2, 54)):
+            self._install(config, revision=self.revision)
+
+        # Simulate an installation written by the older origin/main installer (no origin/preexisting/created_dirs).
+        record_path = self.state / "installation.json"
+        installation = tx.load_json(record_path)
+        installation.pop("created_dirs", None)
+        installation["previous"] = None
+        for entry in installation["owned"].values():
+            entry.pop("origin", None)
+            if "claims" in entry:
+                entry["claims"].pop("preexisting", None)
+        tx.save_json(record_path, installation)
+
+        # Upgrade with the new installer, then uninstall.
+        rev2 = make_fixture_repo(self.repo, "# Policy\nRule two.\n")
+        with patch("adapters.merge_guard.git_version", return_value=(2, 54)):
+            self._install(config, revision=rev2)
+
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        after = json.loads(settings.read_text(encoding="utf-8"))
+        self.assertIn(rule, after.get("permissions", {}).get("deny", []))
+
+    def test_finding3_jsonc_comment_in_harness_created_file_is_kept_and_reported(self):
+        mcp_jsonc = self.gemini / "config" / "mcp_config.jsonc"
+        config = self._base_config(delivery="link")
+        config["routes"][2]["tool_settings"] = str(mcp_jsonc)
+        self._install(config)
+        self.assertTrue(mcp_jsonc.exists())
+
+        commented = mcp_jsonc.read_text(encoding="utf-8").replace(
+            "{\n", "{\n  // my personal comment\n", 1
+        )
+        mcp_jsonc.write_text(commented, encoding="utf-8")
+
+        code, out, err = self._run_harness("uninstall")
+        self.assertEqual(code, 0, err)
+        preview = json.loads(out)
+        self.assertIn(str(mcp_jsonc), {entry["path"] for entry in preview["kept"]})
+
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertIn(str(mcp_jsonc), {entry["path"] for entry in report["kept"]})
+        self.assertTrue(mcp_jsonc.exists())
+        self.assertIn("// my personal comment", mcp_jsonc.read_text(encoding="utf-8"))
+        self.assertNotIn("context7", mcp_jsonc.read_text(encoding="utf-8"))
+
+    def test_finding3_trailing_jsonc_comment_is_kept_when_last_key_removed(self):
+        mcp_jsonc = self.gemini / "config" / "mcp_config.jsonc"
+        config = self._base_config(delivery="link")
+        config["routes"][2]["tool_settings"] = str(mcp_jsonc)
+        self._install(config)
+        text = mcp_jsonc.read_text(encoding="utf-8")
+        # Add a trailing inline comment after the only top-level key's value.
+        idx = text.rfind("}")
+        commented = text[:idx] + " // keep trailing\n" + text[idx:]
+        mcp_jsonc.write_text(commented, encoding="utf-8")
+
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertIn(str(mcp_jsonc), {entry["path"] for entry in report["kept"]})
+        self.assertTrue(mcp_jsonc.exists())
+        self.assertIn("// keep trailing", mcp_jsonc.read_text(encoding="utf-8"))
+        self.assertNotIn("context7", mcp_jsonc.read_text(encoding="utf-8"))
+
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "POSIX non-root chmod test")
+    def test_finding4a_readonly_state_parent_keeps_recovery_records_for_retry(self):
+        state_parent = self.root / "state-parent"
+        state_parent.mkdir()
+        self.state = state_parent / "state"
+        self.state.mkdir()
+        self._install(self._base_config(delivery="link"))
+        state_parent.chmod(0o500)
+        self.addCleanup(lambda: state_parent.chmod(0o700) if state_parent.exists() else None)
+
+        code, _, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 1)
+        self.assertTrue(err.strip())
+        self.assertTrue(self.state.exists())
+        self.assertTrue((self.state / "installation.json").exists())
+        self.assertTrue((self.state / "bindings.json").exists())
+        self.assertTrue((self.state / "pending.json").exists())
+
+        state_parent.chmod(0o700)
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        self.assertFalse(self.state.exists())
+
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "POSIX non-root chmod test")
+    def test_finding4b_readonly_skills_parent_fails_and_keeps_state_for_retry(self):
+        skills_parent = self.home / "skills-parent"
+        skills_parent.mkdir()
+        skills_dir = skills_parent / "skills"
+        config = self._base_config(delivery="link")
+        config["routes"][0]["skills"] = str(skills_dir)
+        self._install(config)
+        self.assertTrue(skills_dir.is_dir())
+        skills_parent.chmod(0o500)
+        self.addCleanup(lambda: skills_parent.chmod(0o700) if skills_parent.exists() else None)
+
+        code, _, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 1)
+        self.assertTrue(err.strip())
+        self.assertTrue(self.state.exists())
+        self.assertTrue((self.state / "installation.json").exists())
+
+        skills_parent.chmod(0o700)
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        self.assertFalse(skills_dir.exists())
+        self.assertFalse(self.state.exists())
+
+    def test_finding5_preexisting_antigravity_guard_entry_is_restored(self):
+        hooks = self.gemini / "config" / "hooks.json"
+        hooks.parent.mkdir(parents=True, exist_ok=True)
+        original = json.dumps({"agent-harness-guard": {"PreToolUse": []}}, indent=2) + "\n"
+        hooks.write_text(original, encoding="utf-8")
+        config = self._base_config(
+            delivery="link",
+            merge_guard={"git_config": str(self.home / ".gitconfig"), "git_hook": "config"},
+        )
+        with patch("adapters.merge_guard.git_version", return_value=(2, 54)):
+            self._install(config)
+        self.assertNotEqual(hooks.read_text(encoding="utf-8"), original)
+
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(hooks.exists())
+        self.assertEqual(hooks.read_text(encoding="utf-8"), original)
+
+    def test_finding6_reinstall_still_reports_edited_claude_hook_on_uninstall(self):
+        settings = self.claude / "settings.json"
+        settings.write_text('{\n  "theme": "dark"\n}\n', encoding="utf-8")
+        config = self._base_config(delivery="link")
+        self._install(config, revision=self.revision)
+        data = json.loads(settings.read_text(encoding="utf-8"))
+        data["hooks"]["PreToolUse"][0]["matcher"] = "Bash"
+        settings.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+        # Reinstall re-adds the guard hook alongside the edited Bash hook.
+        rev2 = make_fixture_repo(self.repo, "# Policy\nRule two.\n")
+        self._install(config, revision=rev2)
+
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertTrue(
+            any(entry["path"] == str(settings) and "hooks.PreToolUse" in entry["reason"] for entry in report["kept"]),
+            report["kept"],
+        )
+        after = json.loads(settings.read_text(encoding="utf-8"))
+        self.assertEqual(after["hooks"]["PreToolUse"][0]["matcher"], "Bash")
+
+    def test_finding7a_zero_byte_preexisting_settings_json_restores_exactly(self):
+        settings = self.claude / "settings.json"
+        settings.write_bytes(b"")
+        self._install(self._base_config(delivery="link"))
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(settings.exists())
+        self.assertEqual(settings.read_bytes(), b"")
+
+    def test_finding7b_claude_md_ending_in_two_newlines_restores_exactly(self):
+        claude_md = self.claude / "CLAUDE.md"
+        original = b"# My rules\n\n"
+        claude_md.write_bytes(original)
+        self._install(self._base_config(delivery="link"))
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(claude_md.exists())
+        self.assertEqual(claude_md.read_bytes(), original)
+
+    def test_finding7c_disable_merge_guard_reinstall_uninstall_removes_empty_deny(self):
+        before = snap_tree(self.home)
+        config = self._base_config(
+            delivery="link",
+            merge_guard={"git_config": str(self.home / ".gitconfig"), "git_hook": "config"},
+        )
+        with patch("adapters.merge_guard.git_version", return_value=(2, 54)):
+            self._install(config, revision=self.revision)
+        config_no_guard = self._base_config(delivery="link")
+        rev2 = make_fixture_repo(self.repo, "# Policy\nRule two.\n")
+        self._install(config_no_guard, revision=rev2)
+
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        self.assertFalse((self.claude / "settings.json").exists())
+        self.assertEqual(snap_tree(self.home), before)
+
+    def test_finding7d_remove_provider_reinstall_uninstall_leaves_no_residue(self):
+        before = snap_tree(self.home)
+        full_config = self._base_config(delivery="link")
+        self._install(full_config, revision=self.revision)
+
+        without_claude = self._base_config(delivery="link")
+        without_claude["routes"] = [r for r in without_claude["routes"] if r["provider"] != "claude"]
+        rev2 = make_fixture_repo(self.repo, "# Policy\nRule two.\n")
+        self._install(without_claude, revision=rev2)
+
+        # Re-add Claude, reinstall, then uninstall.
+        rev3 = make_fixture_repo(self.repo, "# Policy\nRule three.\n")
+        self._install(full_config, revision=rev3)
+
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        self.assertFalse((self.claude / "CLAUDE.md").exists())
+        self.assertFalse((self.claude / "settings.json").exists())
+        self.assertEqual(snap_tree(self.home), before)
+
+    def test_finding7d_remove_provider_then_uninstall_directly_leaves_no_residue(self):
+        before = snap_tree(self.home)
+        full_config = self._base_config(delivery="link")
+        self._install(full_config, revision=self.revision)
+
+        without_claude = self._base_config(delivery="link")
+        without_claude["routes"] = [r for r in without_claude["routes"] if r["provider"] != "claude"]
+        rev2 = make_fixture_repo(self.repo, "# Policy\nRule two.\n")
+        self._install(without_claude, revision=rev2)
+
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        self.assertFalse((self.claude / "CLAUDE.md").exists())
+        self.assertFalse((self.claude / "settings.json").exists())
+        self.assertEqual(snap_tree(self.home), before)
+
+    def test_finding8_redirected_state_link_is_kept_and_not_deleted(self):
+        self._install(self._base_config(delivery="link"))
+        external = self.root / "external-target"
+        external.mkdir()
+        active = self.state / "active"
+        active.unlink()
+        active.symlink_to(external)
+
+        code, out, err = self._run_harness("uninstall")
+        self.assertEqual(code, 0, err)
+        preview = json.loads(out)
+        self.assertIsNone(preview["remove_state_dir"])
+        self.assertIn(str(active), {entry["path"] for entry in preview["kept"]})
+
+        code, out, err = self._run_harness("uninstall", "--apply")
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertIsNone(report["remove_state_dir"])
+        self.assertTrue(tx.is_link(active))
+        self.assertEqual(Path(os.readlink(active)), external)
+        self.assertTrue(self.state.exists())
+        self.assertTrue(external.is_dir())
 
 
 if __name__ == "__main__":

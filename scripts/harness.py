@@ -135,7 +135,10 @@ def apply_revision(state: Path, args: argparse.Namespace) -> None:
         with staging_dir(state, "stage-") as tmp:
             staged = extract_revision(checkout, revision, tmp)
             previous = installation.get("owned", {})
-            mutations = plan(staged, config, state, previous, live_root=live_root)
+            mutations = plan(
+                staged, config, state, previous,
+                live_root=live_root, retired_origins=installation.get("retired_origins"),
+            )
             changes = differences(mutations, previous)
             affected = {route for change in changes.values() for route in change["routes"]}
             notes = [note for mutation in mutations for note in mutation.notes]

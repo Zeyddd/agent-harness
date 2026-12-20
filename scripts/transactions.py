@@ -122,10 +122,71 @@ def save_json(path: Path, value) -> None:
     write(path, {"kind": "file", "data": base64.b64encode(data).decode(), "mode": 0o600})
 
 
+class _StateLock:
+    def __init__(self, state: Path, file):
+        self.state = state
+        self._file = file
+
+    def remove_dir(self) -> None:
+        lock_path = self.state / "installer.lock"
+        if os.name == "nt":
+            import ctypes
+            import msvcrt
+            from ctypes import wintypes
+
+            class _FileDispositionInfoEx(ctypes.Structure):
+                _fields_ = [("Flags", wintypes.DWORD)]
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.SetFileInformationByHandle.argtypes = [
+                wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+            ]
+            kernel32.SetFileInformationByHandle.restype = wintypes.BOOL
+            info = _FileDispositionInfoEx(0x00000001 | 0x00000002)
+            handle = msvcrt.get_osfhandle(self._file.fileno())
+            if not kernel32.SetFileInformationByHandle(handle, 21, ctypes.byref(info), ctypes.sizeof(info)):
+                err = ctypes.get_last_error()
+                raise OSError(err, os.strerror(err), str(lock_path))
+        else:
+            lock_path.unlink(missing_ok=True)
+        self.state.rmdir()
+
+
+def _open_lock_file(path: Path):
+    if os.name != "nt":
+        return path.open("a+b")
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+        ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    access = 0x80000000 | 0x40000000 | 0x00010000
+    share = 0x00000001 | 0x00000002 | 0x00000004
+    handle = kernel32.CreateFileW(str(path), access, share, None, 4, 0x80, None)
+    invalid = ctypes.c_void_p(-1).value
+    if handle in (None, invalid):
+        err = ctypes.get_last_error()
+        raise OSError(err, os.strerror(err), str(path))
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_BINARY)
+    except OSError:
+        kernel32.CloseHandle(handle)
+        raise
+    return os.fdopen(fd, "r+b")
+
+
 @contextmanager
 def locked(state: Path):
     state.mkdir(parents=True, exist_ok=True, mode=PRIVATE_DIR_MODE)
-    with (state / "installer.lock").open("a+b") as file:
+    with _open_lock_file(state / "installer.lock") as file:
         file.seek(0)
         if not file.read(1):
             file.write(b"\0")
@@ -139,7 +200,7 @@ def locked(state: Path):
             import fcntl
 
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield
+        yield _StateLock(state, file)
 
 
 def _unclaimed(claims: dict) -> bool:
@@ -319,6 +380,10 @@ def commit(state: Path, changes: dict, result: dict) -> None:
 
 def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: Path, routes: dict) -> dict:
     owned = prior.get("owned", {}).copy()
+    has_retired_origins = "retired_origins" in prior
+    retired_origins = {
+        key: dict(value) for key, value in prior.get("retired_origins", {}).items()
+    }
     for path, change in changes.items():
         if "claims" in change:
             claims = change["claims"]
@@ -327,11 +392,26 @@ def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: P
                 origin = change.get("origin")
                 if origin is None:
                     origin = owned.get(path, {}).get("origin")
+                if origin is None:
+                    origin = retired_origins.get(path, {}).get("origin")
                 if origin is not None:
                     entry["origin"] = origin
                 owned[path] = entry
+                retired_origins.pop(path, None)
             else:
+                origin = change.get("origin")
+                if origin is None:
+                    origin = owned.get(path, {}).get("origin")
+                if origin is None:
+                    origin = retired_origins.get(path, {}).get("origin")
                 owned.pop(path, None)
+                if origin is not None:
+                    retired_origins[path] = {
+                        "origin": origin,
+                        "format": change["format"],
+                        "routes": list(change["routes"]),
+                    }
+                    has_retired_origins = True
             continue
         existing = owned.get(path)
         before = existing["before"] if existing else change["before"]
@@ -350,6 +430,7 @@ def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: P
             "owned": prior.get("owned", {}),
             "changes": changes,
             **({"created_dirs": prior_dirs} if has_created_dirs else {}),
+            **({"retired_origins": dict(prior.get("retired_origins", {}))} if "retired_origins" in prior else {}),
         }
         if changes
         else prior.get("previous")
@@ -364,6 +445,8 @@ def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: P
     }
     if has_created_dirs:
         record["created_dirs"] = list(prior_dirs)
+    if has_retired_origins:
+        record["retired_origins"] = retired_origins
     return record
 
 
