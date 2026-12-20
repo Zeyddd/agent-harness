@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -198,10 +199,6 @@ class ReinstallRegressions(unittest.TestCase):
         self.assertEqual((self.read()["defaultRuntimeMode"], self.read()["requireConnectDeviceApproval"]),
                          ("full", False))
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class InstallWarnings(unittest.TestCase):
     def test_uncommitted_policy_edit_is_reported_in_the_plan(self):
         scripts = str(Path(__file__).resolve().parents[1] / "scripts")
@@ -209,7 +206,7 @@ class InstallWarnings(unittest.TestCase):
             sys.path.insert(0, scripts)
         import harness
         with tempfile.TemporaryDirectory() as directory:
-            repo, state = Path(directory) / "repo", Path(directory) / "state"
+            repo, state = Path(directory).resolve() / "repo", Path(directory).resolve() / "state"
             (repo / "policy").mkdir(parents=True)
             (repo / "policy" / "personal-policy.md").write_text("one\n")
             for command in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
@@ -219,6 +216,118 @@ class InstallWarnings(unittest.TestCase):
             (state / "bindings.json").write_text('{"routes": [{"id": "r", "provider": "claude"}]}')
             output = io.StringIO()
             with patch("harness.extract_revision", return_value=repo), patch("adapters.bindings.plan", return_value=[]), \
-                    contextlib.redirect_stdout(output):
+                    patch("harness.ROOT", repo), contextlib.redirect_stdout(output):
                 harness.main(["--state-dir", str(state), "install", "--checkout", str(repo)])
         self.assertIn("uncommitted changes", json.loads(output.getvalue())["notes"][0])
+
+
+class RunningCheckout(unittest.TestCase):
+    def setUp(self):
+        scripts = str(Path(__file__).resolve().parents[1] / "scripts")
+        if scripts not in sys.path:
+            sys.path.insert(0, scripts)
+        import harness
+        self.harness = harness
+
+    def make_repo(self, path, text):
+        path.mkdir()
+        (path / "policy").mkdir()
+        (path / "policy" / "personal-policy.md").write_text(text)
+        for command in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", text]):
+            subprocess.run(["git", "-C", str(path), *command], check=True)
+
+    def preview(self, state, root, *extra, recorded=None):
+        if recorded:
+            (state / "installation.json").write_text(json.dumps({"checkout": str(recorded)}))
+        output = io.StringIO()
+        with patch("harness.extract_revision", side_effect=lambda c, r, t: c), patch("adapters.bindings.plan", return_value=[]), \
+                patch("harness.ROOT", root), contextlib.redirect_stdout(output):
+            self.harness.main(["--state-dir", str(state), "install", *extra])
+        return json.loads(output.getvalue())["revision"]
+
+    def refused(self, state, root, *extra, recorded=None):
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            try:
+                self.preview(state, root, *extra, recorded=recorded)
+            except json.JSONDecodeError:
+                pass
+        return errors.getvalue()
+
+    def test_installs_running_checkout_not_the_recorded_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            old, new, state = base / "old", base / "new", base / "state"
+            self.make_repo(old, "old")
+            self.make_repo(new, "new")
+            state.mkdir()
+            (state / "bindings.json").write_text('{"routes": [{"id": "r", "provider": "claude"}]}')
+            revision = self.preview(state, new, recorded=old)
+            self.assertEqual(revision, self.harness.head_commit(new))
+            self.assertNotEqual(revision, self.harness.head_commit(old))
+
+    def test_refuses_a_different_checkout_and_a_release_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            old, new, release, state = base / "old", base / "new", base / "release", base / "state"
+            self.make_repo(old, "old")
+            self.make_repo(new, "new")
+            release.mkdir()
+            state.mkdir()
+            (state / "bindings.json").write_text('{"routes": [{"id": "r", "provider": "claude"}]}')
+            mismatch = self.refused(state, new, "--checkout", str(old))
+            self.assertIn(f"Rerun the same command as python3 {shlex.quote(str(old / 'scripts' / 'harness.py'))}, without --checkout", mismatch)
+            message = self.refused(state, release, recorded=old)
+            self.assertIn(str(release / "scripts" / "harness.py"), message)
+            self.assertIn("release copy", message)
+            self.assertIn(f"Rerun the same command as python3 {shlex.quote(str(old / 'scripts' / 'harness.py'))}, without --checkout", message)
+
+
+class ApplyReporting(unittest.TestCase):
+    def run_apply(self, commit):
+        scripts = str(Path(__file__).resolve().parents[1] / "scripts")
+        if scripts not in sys.path:
+            sys.path.insert(0, scripts)
+        import harness
+        with tempfile.TemporaryDirectory() as directory:
+            repo, state, staged = (Path(directory) / name for name in ("repo", "state", "staged"))
+            repo.mkdir()
+            (repo / "a.txt").write_text("one\n")
+            for command in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
+                subprocess.run(["git", "-C", str(repo), *command], check=True)
+            staged.mkdir()
+            state.mkdir()
+            (state / "bindings.json").write_text('{"routes": [{"id": "r", "provider": "claude"}]}')
+            output = io.StringIO()
+            code = None
+            with patch("harness.extract_revision", return_value=staged), patch("adapters.bindings.plan", return_value=[]), \
+                    patch("harness.commit", side_effect=commit), patch("harness.prune_releases"), patch("harness.ROOT", repo.resolve()), \
+                    contextlib.redirect_stdout(output):
+                code = harness.main(["--state-dir", str(state), "install", "--checkout", str(repo), "--apply"])
+        decoder, text, objects = json.JSONDecoder(), output.getvalue(), []
+        while text.strip():
+            start = text.index("{") if "{" in text else None
+            if start is None:
+                break
+            value, end = decoder.raw_decode(text, start)
+            objects.append(value)
+            text = text[end:]
+        return objects, code
+
+    def test_a_failed_commit_never_reports_applied(self):
+        def fail(*args, **kwargs):
+            raise OSError("disk full")
+
+        objects, code = self.run_apply(fail)
+        self.assertEqual(code, 1)
+        self.assertTrue(objects[0]["apply_requested"])
+        self.assertFalse(any(item.get("applied") for item in objects))
+
+    def test_applied_is_reported_after_commit_succeeds(self):
+        objects, code = self.run_apply(lambda *args, **kwargs: None)
+        self.assertEqual(code, 0)
+        self.assertTrue(objects[-1]["applied"])
+
+
+if __name__ == "__main__":
+    unittest.main()

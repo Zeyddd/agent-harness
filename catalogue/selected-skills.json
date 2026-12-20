@@ -73,7 +73,7 @@
     {
       "category": "Interaction and reporting",
       "name": "agentation",
-      "purpose": "Use visual annotation feedback when it serves the task; installing its toolbar or live-sync service needs the corresponding scope. Type-to-run only.",
+      "purpose": "Use visual annotation feedback when it serves the task; installing its toolbar or live-sync service needs the corresponding scope.",
       "routing_policy": "automatic_on_demand",
       "rationale": "Use an available or already selected visual-annotation facility when the task calls for that feedback. Loading its guide does not install a new integration; a new installation follows actual setup authorization, without a second skill-selection prompt.",
       "routine_advertisement": false,
@@ -364,7 +364,7 @@
       "category": "pstack",
       "name": "be-delusional",
       "purpose": "Push a task by an order of magnitude with a hard invariant and an objective proof bar, rewrite the prompt, and stop. Use for /be-delusional. Type-to-run only.",
-      "routing_policy": "automatic_on_demand",
+      "routing_policy": "intent_selected_mode",
       "rationale": "Owner request 2026-12-08; type-to-run only.",
       "routine_advertisement": false,
       "aliases": [
@@ -380,7 +380,7 @@
     {
       "category": "Interaction and reporting",
       "name": "before-and-after",
-      "purpose": "Produce real before/after media for relevant reporting. Publishing or attaching to a PR follows the existing task authorization. Type-to-run only.",
+      "purpose": "Produce real before/after media for relevant reporting. Publishing or attaching to a PR follows the existing task authorization.",
       "routing_policy": "automatic_on_demand",
       "rationale": "Select for real comparison media within an authorized change/PR-reporting task. Preparing evidence and posting it are separate actions; existing authorization governs posting, rather than a new skill menu.",
       "routine_advertisement": false,
@@ -473,7 +473,7 @@
     {
       "category": "Frontend and UX",
       "name": "building-components",
-      "purpose": "Deeper component-library engineering, accessibility, APIs, tokens and distribution. Type-to-run only.",
+      "purpose": "Deeper component-library engineering, accessibility, APIs, tokens and distribution.",
       "routing_policy": "automatic_on_demand",
       "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
       "routine_advertisement": false,
@@ -2296,7 +2296,7 @@
     {
       "category": "Improving the workflow",
       "name": "session-friction-review",
-      "purpose": "Learn from a correction or repeated failure at the right scope; update one canonical preference/check instead of stacking rules. Type-to-run only.",
+      "purpose": "Learn from a correction or repeated failure at the right scope; update one canonical preference/check instead of stacking rules.",
       "routing_policy": "automatic_on_demand",
       "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
       "routine_advertisement": false,
@@ -2645,7 +2645,7 @@
     {
       "category": "Frontend and UX",
       "name": "ui-ux-pro-max",
-      "purpose": "Searchable design, chart, typography, UX and stack references; keep scripts and data intact. Type-to-run only.",
+      "purpose": "Searchable design, chart, typography, UX and stack references; keep scripts and data intact.",
       "routing_policy": "automatic_on_demand",
       "rationale": "Retain task-based selection. Load relevant guidance in proportion to the authorized work; preserve the existing purpose and scope limits.",
       "routine_advertisement": false,

@@ -1,6 +1,6 @@
 # How the installer owns settings in other apps' files
 
-The installer writes into files that other programs also edit: Claude Code's `settings.json`, T3's `settings.json`, Antigravity's `hooks.json`, Codex's `config.toml`, and the instruction files (`CLAUDE.md`, `AGENTS.md`, T3 instruction files). For these **shared files** it owns only the individual values, array items and marked blocks it wrote, and it records exactly those. It never rewrites anything else in a shared file and keeps no whole-file snapshots of them.
+The installer writes into files that other programs also edit: Claude Code's `settings.json`, T3's `settings.json`, Antigravity's `hooks.json`, Codex's `config.toml`, and the instruction files (`CLAUDE.md`, `AGENTS.md`, T3 instruction files). For these **shared files** it owns only the individual values, array items and marked blocks it wrote, and it records exactly those as its ownership claims. It never rewrites anything else in a shared file. Whole-file snapshots of changed shared files are stored in three places: `previous.changes` in `installation.json` (the rollback record for `restore`, replaced by the next install that records any change), `pending.json` (temporarily during an install and its recovery), and each shared file's `origin` record in `installation.json` (its pre-install existence, original bytes, mode, and pre-existing container paths, kept so `uninstall` can restore the file exactly across later installs).
 
 Files the harness creates for itself (skills, its release folder, the T3 Antigravity guard plugin) are still owned whole, as before.
 
@@ -33,10 +33,10 @@ In `installation.json`, a shared file's entry under `owned` is:
 - Keys of `values` and `items` are `json.dumps(list_of_path_keys)`.
 - `blocks` maps the `BEGIN` marker line to the exact body text between the markers.
 - `released` lists claims the user took over (see below): values by their key as above, single array items as `item:<path key>:<json.dumps(item, sort_keys=True)>`, blocks as `block:<BEGIN marker>`.
-- `preexisting` (present whenever `enforced` is set) records enforced array items that already existed in the file before the harness claimed them, so removing the guard or uninstalling leaves the user's own rules alone.
+- `preexisting` (present whenever `enforced` is set and historical ownership is known) records enforced array items that already existed in the file before the harness claimed them, so removing the guard or uninstalling leaves the user's own rules alone.
 - `origin` stores the file's pre-install existence, original bytes (mode and content), and any container key paths that existed before the harness wrote into them, kept across installs so `uninstall` can preserve pre-existing files (including `{}` and empty arrays) and original formatting even after subsequent installs.
 - Top-level `created_dirs` in `installation.json` records which directories outside the state folder the installer created, so `restore` and `uninstall` remove only harness-created empty directories.
-- There are no top-level `before` or `current` snapshots on shared-file claim records.
+- Claims hold no `before` or `current` snapshots. Apart from each shared file's `origin` record (used by `uninstall`), whole-file snapshots exist only in the rollback record `previous.changes` (from the most recent install that recorded any change, ownership-only changes included) and, temporarily, in `pending.json` while an install or its recovery runs.
 
 ## Rules on every install
 

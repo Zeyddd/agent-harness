@@ -32,17 +32,17 @@ Check the state that changes the answer, and mention it only when it does:
 
 1. The skills are already installed by the harness.
 2. Models per role are already set by the harness (`config/roles.json`). Offer once each to generate a verification skill and a formal verification skill for the project, unless the project already has one.
-3. Start a real task with `/poteto-mode`, a goal, and a check that can pass or fail.
+3. Start a real task with a goal and a check that can pass or fail. Implementation work follows `/poteto-mode` by default, as the installed instructions say; type `/poteto-mode` to apply it to any other task.
 
-Installing changes nothing until the user invokes a skill. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
+Installing adds the skills and an instruction that implementation work follows `/poteto-mode`; other skills run when the user types them or `/poteto-mode` runs them. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
 
-If cost is the worry, say where the tokens go and how to spend fewer. pstack spends extra tokens on subagents and review panels. Pick cheaper role models in the harness (`config/roles.json`). A role set to `auto` or `inherit-parent` runs on the chat's model, which saves tokens when the chat runs on Auto or a cheaper model. A shorter panel list runs fewer subagents, one for each entry. Save `/poteto-mode` for work that needs rigor.
+If cost is the worry, say where the tokens go and how to spend fewer. pstack spends extra tokens on subagents and review panels. Pick cheaper role models in the harness (`config/roles.json`). A role set to `auto` or `inherit-parent` runs on the chat's model, which saves tokens when the chat runs on Auto or a cheaper model. A shorter panel list runs fewer subagents, one for each entry. Because implementation work defaults to `/poteto-mode`, expect that cost on each such task.
 
 ## Start a task with `/poteto-mode`
 
 `/poteto-mode` matches the task to a playbook, copies the playbook's steps into the todo list, and runs the other skills as the steps need them. A good prompt states the goal and how to tell it's done. It doesn't list skills, because a hand-written sequence tends to drop or reorder steps the playbook would keep. Read [`references/prompting.md`](references/prompting.md) before you help word one.
 
-Enter on `/poteto-mode` attaches the skill to one message and it fades as the chat moves on, so start each new task with `/poteto-mode`. Mid-chat, "new task" makes the mode match a fresh playbook. To get the same style from a subagent of your own, tell it to read the `poteto-mode` skill file.
+Enter on `/poteto-mode` attaches the skill to one message and it fades as the chat moves on, so start each new implementation task with `/poteto-mode`. Questions, reading and review need no mode. Mid-chat, "new task" makes the mode match a fresh playbook. To get the same style from a subagent of your own, tell it to read the `poteto-mode` skill file.
 
 ## Pick a skill
 

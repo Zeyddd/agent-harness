@@ -7,6 +7,7 @@ Issues and pull requests are welcome. The owner decides the direction of the pro
   ```sh
   python3 -m pip install -r adapters/requirements-jsonc.txt
   python3 -m unittest discover -s tests
+  python3 -m unittest adapters.test_bindings
   ```
 
 - Title the PR `type(scope): subject`, for example `fix(install): keep local commits on update`.

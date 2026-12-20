@@ -54,7 +54,7 @@ From this checkout, following [Enroll a host](OPERATING.md#enroll-a-host) and [P
 
 1. Install the installer's parser into the state folder: `python3 -m pip install --target "<state>/installer-deps" -r adapters/requirements-jsonc.txt`. `harness.py` finds it by itself.
 2. Host settings: run `python3 scripts/bootstrap_bindings.py` with a `--native` option for each chosen tool (`claude`, `codex`, `antigravity`) without `--write`, check the paths, then add `--write`. If `bindings.json` already exists, merge only the observed changes. Add the T3 options once T3 is running and signed in ([T3 bindings](OPERATING.md#t3-bindings)). Optionally set `merge_guard` as in [Guard pushes and merges](OPERATING.md#guard-pushes-and-merges). Set `git_config` to the user-level git config (on Windows, `%USERPROFILE%\.gitconfig`); the git hook needs git 2.54 or newer, and with older git only the command guard hooks and tool rules install.
-3. `python3 scripts/harness.py install --checkout "$PWD"` to preview. Read the plan and its `notes`. Apply with `--apply` while no agent session on this machine is mid-task. To update later: `git pull`, then `harness.py install --apply` (local commits are kept).
+3. `python3 scripts/harness.py install --checkout "$PWD"` to preview. Read the plan and its `notes`. Apply with `--apply` while no agent session on this machine is mid-task. To update later: `git pull --ff-only && python3 scripts/harness.py install --apply` from the checkout (on Windows, run this in Git Bash, shipped with Git for Windows; local commits are kept, and if the pull fails on divergent commits, rebase or merge them first, then retry).
 
 ### 6. Set up Git accounts (optional)
 
@@ -78,5 +78,5 @@ Finish with a short report: what was installed, removed and configured, the chec
 ## Changing the harness
 
 - Commit before installing; the installer only uses committed content. Push to GitHub before updating other machines.
-- Tests: install the parser once (`python3 -m pip install -r adapters/requirements-jsonc.txt`, or put `<state>/installer-deps` on `PYTHONPATH`), then `python3 -m unittest discover -s tests` from the repo root.
+- Tests: install the parser once (`python3 -m pip install -r adapters/requirements-jsonc.txt`, or put `<state>/installer-deps` on `PYTHONPATH`), then `python3 -m unittest discover -s tests` and `python3 -m unittest adapters.test_bindings` from the repo root.
 - Never switch branches in a shared checkout; use `git worktree add`.
