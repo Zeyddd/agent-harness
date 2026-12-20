@@ -9,6 +9,7 @@ import os
 import platform
 import re
 import shutil
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -39,16 +40,8 @@ def git(checkout: Path, *args: str) -> str:
     ).stdout.strip()
 
 
-def requested_commit(checkout: Path, requested: str | None, update: bool) -> str:
-    if update:
-        git(checkout, "fetch", "--no-tags", "origin")
-        if requested is None:
-            listing = git(checkout, "ls-remote", "--symref", "origin", "HEAD").splitlines()
-            heads = [line.split()[0] for line in listing if line.endswith("\tHEAD")]
-            requested = next((head for head in heads if REVISION.fullmatch(head)), None)
-            if requested is None:
-                raise Conflict("The remote default branch HEAD could not be resolved.")
-    revision = git(checkout, "rev-parse", "--verify", "--end-of-options", f"{requested or 'HEAD'}^{{commit}}")
+def head_commit(checkout: Path) -> str:
+    revision = git(checkout, "rev-parse", "--verify", "--end-of-options", "HEAD^{commit}")
     if not REVISION.fullmatch(revision):
         raise Conflict("Git did not return a full commit ID.")
     return revision
@@ -106,7 +99,20 @@ def binding_config(state: Path) -> dict:
     return with_defaults(config)
 
 
-def apply_revision(state: Path, args: argparse.Namespace, update: bool) -> None:
+def running_checkout(requested: Path | None, installation: dict) -> Path:
+    recorded = installation.get("checkout")
+    if not (ROOT / ".git").exists():
+        script = Path(recorded) / "scripts" / "harness.py" if recorded else Path("<your checkout>") / "scripts" / "harness.py"
+        hint = f" Rerun the same command as python3 {shlex.quote(str(script))}, without --checkout."
+        raise Conflict(f"{ROOT / 'scripts' / 'harness.py'} is an installed release copy, not a git checkout.{hint}")
+    if requested is not None and Path(requested).expanduser().resolve() != ROOT:
+        resolved = Path(requested).expanduser().resolve()
+        raise Conflict(f"--checkout names {resolved}, but this script runs from {ROOT}. "
+                       f"Rerun the same command as python3 {shlex.quote(str(resolved / 'scripts' / 'harness.py'))}, without --checkout.")
+    return ROOT
+
+
+def apply_revision(state: Path, args: argparse.Namespace) -> None:
     from adapters.bindings import plan
 
     with locked(state):
@@ -117,8 +123,8 @@ def apply_revision(state: Path, args: argparse.Namespace, update: bool) -> None:
             if recover(state):
                 print("Recovered an interrupted installation.")
         installation = load_json(state / "installation.json", {})
-        checkout = Path(args.checkout or installation.get("checkout") or ROOT).expanduser().resolve()
-        revision = requested_commit(checkout, getattr(args, "revision", None), update)
+        checkout = running_checkout(args.checkout, installation)
+        revision = head_commit(checkout)
         config = binding_config(state)
         if not config.get("routes"):
             raise Conflict(f"No observed routes recorded in {state / 'bindings.json'}.")
@@ -232,7 +238,10 @@ def behind_note(installation: dict) -> str | None:
         return None if fresh else "couldn't reach GitHub; can't tell whether the installed harness is behind main"
     stale = "" if fresh else " (fetch failed, may be stale)"
     noun = "commit" if count == 1 else "commits"
-    return f"installed {revision[:7]}, main {head}: {count} {noun} behind{stale}; run update"
+    return (
+        f"installed {revision[:7]}, main {head}: {count} {noun} behind{stale}; "
+        f"change into {checkout} and run git pull --ff-only, then python3 scripts/harness.py install --apply"
+    )
 
 
 def status(state: Path) -> None:
@@ -305,13 +314,11 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="harness")
     parser.add_argument("--state-dir", type=Path, default=default_state())
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("install", "update", "restore"):
+    for name in ("install", "restore"):
         command = commands.add_parser(name)
         command.add_argument("--apply", action="store_true", help="Apply at an observed quiet task boundary")
-        if name != "restore":
+        if name == "install":
             command.add_argument("--checkout", type=Path)
-        if name == "update":
-            command.add_argument("revision", nargs="?")
     commands.add_parser("status")
     verify = commands.add_parser("verify", help="Check this install is intact, or compare it with another host")
     verify.add_argument("--compare-hosts", metavar="SSH_HOST", help="Compare with this ssh host, read-only")
@@ -399,7 +406,7 @@ def main(argv=None) -> int:
         elif args.command == "restore":
             do_restore(state, args)
         else:
-            apply_revision(state, args, args.command == "update")
+            apply_revision(state, args)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         print(f"harness: {error}", file=sys.stderr)
         return 1
