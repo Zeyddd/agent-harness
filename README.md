@@ -75,7 +75,7 @@ The command guard refuses destructive deletes, `git reset --hard`, `curl | sh`, 
 | Where | What | Applies when |
 | --- | --- | --- |
 | Each tool's global instructions file | A block between `BEGIN` and `END agent-harness` markers | Always |
-| Skills folders (`~/.claude/skills`, `~/.agents/skills`, `~/.gemini/config/skills`) | Links to the skills, or copies on Windows | Always |
+| Skills folders (`~/.claude/skills`, `~/.agents/skills`, `~/.gemini/config/skills`) | Links to the skills (directory junctions on Windows) | Always |
 | Claude and Codex hooks | A hook that re-shows your `DECISIONS.md` after context compaction | Always |
 | Claude `settings.json`, Codex `rules/agent-harness.rules` | Deny rules for pushes and merges | Push guard on |
 | Antigravity `hooks.json`, Claude hooks | The command guard | Push guard on |

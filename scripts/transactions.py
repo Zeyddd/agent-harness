@@ -26,8 +26,10 @@ def _is_windows() -> bool:
     return os.name == "nt"
 
 
-def _aside_path(path: Path) -> Path:
-    return path.with_name(f".{path.name}.harness-old")
+def _aside_path(path: Path, tx_id: str | None = None) -> Path:
+    if tx_id is None:
+        tx_id = secrets.token_hex(6)
+    return path.with_name(f".{path.name}.harness-old-{tx_id}")
 
 
 def _remove_entry(path: Path) -> None:
@@ -127,9 +129,23 @@ def staging_dir(parent: Path, prefix: str):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def _swap_dir_link(staged: Path, path: Path) -> None:
-    """Rename the existing directory link aside before placing the new one so the old link is never deleted first."""
-    aside = _aside_path(path)
+def _required_dirs(root: Path, paths) -> set[Path]:
+    dirs: set[Path] = set()
+    for entry in paths:
+        parent = Path(entry).parent
+        while parent != root and parent.is_relative_to(root):
+            dirs.add(parent)
+            parent = parent.parent
+    return dirs
+
+
+def _swap_dir_link(staged: Path, path: Path, backup: Path | None = None) -> None:
+    """Rename the old directory link aside before placing the new one.
+
+    NTFS cannot atomically replace a junction, so path is briefly absent between the two renames;
+    recover() handles both forward and reverse aside states from the journal.
+    """
+    aside = backup if backup is not None else _aside_path(path)
     if aside.exists() or is_link(aside):
         raise Conflict(f"Temporary link backup already exists at {aside}")
     os.replace(path, aside)
@@ -145,7 +161,7 @@ def _swap_dir_link(staged: Path, path: Path) -> None:
     _remove_entry(aside)
 
 
-def write(path: Path, value: dict) -> None:
+def write(path: Path, value: dict, *, backup: Path | None = None) -> None:
     if value["kind"] == "missing":
         _remove_entry(path)
         return
@@ -164,7 +180,7 @@ def write(path: Path, value: dict) -> None:
         if value["kind"] == "link" and not is_link(path) and path.is_dir():
             _remove_empty_tree(path)
         if _is_windows() and is_link(path) and (path.is_junction() or path.is_dir()):
-            _swap_dir_link(staged, path)
+            _swap_dir_link(staged, path, backup=backup)
         else:
             os.replace(staged, path)
 
@@ -206,15 +222,19 @@ def _copy_dir_children(path: Path, current: dict, planned: set[str]) -> list[str
     if is_link(path) or not path.is_dir():
         return None
     children = []
+    dirs = []
     for entry in path.rglob("*"):
         if entry.is_dir() and not is_link(entry):
+            dirs.append(entry)
             continue
         key = str(entry)
         owned = current.get(key)
         if key in planned or owned is None or "claims" in owned or owned.get("before", {}).get("kind") != "missing":
             return None
         children.append(key)
-    return children or None
+    if not children or not (set(dirs) <= _required_dirs(path, children)):
+        return None
+    return children
 
 
 def _link_ancestors_in(path: Path, changes: dict) -> list[tuple[Path, dict]]:
@@ -226,25 +246,74 @@ def _link_ancestors_in(path: Path, changes: dict) -> list[tuple[Path, dict]]:
     return found
 
 
-def _copy_dir_matches(path: Path, change: dict, changes: dict) -> bool:
-    if is_link(path) or not path.is_dir() or change["before"]["kind"] != "missing" or change["current"]["kind"] != "link":
-        return False
-    children = {
-        other: item
-        for other, item in changes.items()
-        if Path(other).is_relative_to(path) and other != str(path)
+def _uses_link_backup(change: dict) -> bool:
+    return change["before"]["kind"] == "link" and change["current"]["kind"] != "missing"
+
+
+def _is_copy_dir_change(change: dict) -> str | None:
+    if change["before"]["kind"] == "missing" and change["current"]["kind"] == "link":
+        return "forward"
+    if change["before"]["kind"] == "link" and change["current"]["kind"] == "missing":
+        return "reverse"
+    return None
+
+
+def _index_copy_children(changes: dict) -> dict[str, dict[str, dict]]:
+    indexed: dict[str, dict[str, dict]] = {
+        path_str: {}
+        for path_str, change in changes.items()
+        if _is_copy_dir_change(change) is not None
     }
-    if not children:
+    if not indexed:
+        return indexed
+    for path_str, change in changes.items():
+        for parent in Path(path_str).parents:
+            children = indexed.get(str(parent))
+            if children is not None:
+                children[path_str] = change
+    return indexed
+
+
+def _copy_dir_matches(path: Path, change: dict, children: dict[str, dict]) -> bool:
+    direction = _is_copy_dir_change(change)
+    if direction is None or is_link(path) or not path.is_dir() or not children:
         return False
+    for child in children.values():
+        if direction == "forward":
+            if child["before"]["kind"] == "missing" or child["current"]["kind"] != "missing":
+                return False
+        elif child["before"]["kind"] != "missing" or child["current"]["kind"] == "missing":
+            return False
+    required_dirs = _required_dirs(path, children)
     for entry in path.rglob("*"):
         if entry.is_dir() and not is_link(entry):
+            if entry not in required_dirs:
+                return False
             continue
         child = children.get(str(entry))
-        if child is None or child["current"]["kind"] != "missing":
-            return False
-        if snapshot(entry) not in (child["before"], child["current"]):
+        if child is None or snapshot(entry) not in (child["before"], child["current"]):
             return False
     return True
+
+
+def _covered_by_link_ancestor(path: Path, change: dict, changes: dict, *, allow_current: bool) -> bool:
+    for anc, anc_change in _link_ancestors_in(path, changes):
+        if not is_link(anc):
+            continue
+        if (
+            allow_current
+            and change["current"]["kind"] == "missing"
+            and anc_change["current"]["kind"] == "link"
+            and snapshot(anc) == anc_change["current"]
+        ):
+            return True
+        if (
+            change["before"]["kind"] == "missing"
+            and anc_change["before"]["kind"] == "link"
+            and snapshot(anc) == anc_change["before"]
+        ):
+            return True
+    return False
 
 
 def differences(mutations, current: dict):
@@ -316,47 +385,72 @@ def recover(state: Path) -> bool:
     if journal is None:
         return False
     changes = journal["changes"]
+    backups = {key: Path(value) for key, value in journal.get("backups", {}).items()}
+    tx_id = journal.get("tx_id") or secrets.token_hex(6)
+    copy_children = _index_copy_children(changes)
     if load_json(state / "installation.json") == journal["result"]:
-        for path_str, change in changes.items():
-            path = Path(path_str)
-            aside = _aside_path(path)
-            if (aside.exists() or is_link(aside)) and snapshot(aside) == change["before"] and snapshot(path) == change["current"]:
-                _remove_entry(aside)
+        for path_str, backup in backups.items():
+            change = changes.get(path_str)
+            if change is None:
+                continue
+            if (backup.exists() or is_link(backup)) and snapshot(backup) == change["before"] and snapshot(Path(path_str)) == change["current"]:
+                _remove_entry(backup)
     else:
         for path_str, change in changes.items():
             path = Path(path_str)
-            if change["current"]["kind"] == "missing" and any(
-                is_link(anc) and anc_change["current"]["kind"] == "link" and snapshot(anc) == anc_change["current"]
-                for anc, anc_change in _link_ancestors_in(path, changes)
-            ):
+            if _covered_by_link_ancestor(path, change, changes, allow_current=True):
                 continue
-            if _copy_dir_matches(path, change, changes):
+            if _copy_dir_matches(path, change, copy_children.get(path_str, {})):
                 continue
             live = snapshot(path)
-            aside = _aside_path(path)
-            if aside.exists() or is_link(aside):
-                saved = snapshot(aside)
-                if saved != change["before"] or live not in ({"kind": "missing"}, change["before"], change["current"]):
+            backup = backups.get(path_str)
+            if backup is not None and (backup.exists() or is_link(backup)):
+                saved = snapshot(backup)
+                forward_ok = saved == change["before"] and live in ({"kind": "missing"}, change["current"])
+                reverse_ok = saved == change["current"] and live in ({"kind": "missing"}, change["before"])
+                if not (forward_ok or reverse_ok):
                     raise Conflict(f"Interrupted update conflicts with a local edit: {path}")
             elif live not in (change["before"], change["current"]):
                 raise Conflict(f"Interrupted update conflicts with a local edit: {path}")
         for path_str, change in reversed(list(changes.items())):
             path = Path(path_str)
-            aside = _aside_path(path)
-            if aside.exists() or is_link(aside):
-                live = snapshot(path)
-                if live["kind"] == "missing":
-                    os.replace(aside, path)
-                elif live == change["current"]:
-                    _remove_entry(path)
-                    os.replace(aside, path)
-                elif live == change["before"]:
-                    _remove_entry(aside)
+            if _covered_by_link_ancestor(path, change, changes, allow_current=False):
                 continue
-            if _copy_dir_matches(path, change, changes):
+            backup = backups.get(path_str)
+            if backup is not None and (backup.exists() or is_link(backup)):
+                live = snapshot(path)
+                saved = snapshot(backup)
+                if saved == change["before"]:
+                    if live["kind"] == "missing":
+                        os.replace(backup, path)
+                    elif live == change["current"]:
+                        _remove_entry(path)
+                        os.replace(backup, path)
+                elif saved == change["current"]:
+                    if live["kind"] == "missing":
+                        write(path, change["before"], backup=backup)
+                        _remove_entry(backup)
+                    elif live == change["before"]:
+                        _remove_entry(backup)
+                continue
+            direction = _is_copy_dir_change(change)
+            if direction is not None and _copy_dir_matches(path, change, copy_children.get(path_str, {})):
+                if direction == "reverse":
+                    write(path, change["before"])
                 continue
             if snapshot(path) != change["before"]:
-                write(path, change["before"])
+                if _is_windows() and _uses_link_backup(change):
+                    if backup is None:
+                        backup = _aside_path(path, tx_id)
+                        if backup.exists() or is_link(backup):
+                            raise Conflict(f"Temporary link backup already exists at {backup}")
+                        backups[path_str] = backup
+                        journal["tx_id"] = tx_id
+                        journal["backups"] = {key: str(value) for key, value in backups.items()}
+                        save_json(journal_path, journal)
+                    write(path, change["before"], backup=backup)
+                else:
+                    write(path, change["before"])
     journal_path.unlink()
     return True
 
@@ -365,6 +459,9 @@ def commit(state: Path, changes: dict, result: dict) -> None:
     if not changes:
         save_json(state / "installation.json", result)
         return
+    copy_children = _index_copy_children(changes)
+    tx_id = secrets.token_hex(6)
+    backups: dict[str, Path] = {}
     for path_str, change in changes.items():
         path = Path(path_str)
         if change["before"]["kind"] == "missing" and any(
@@ -372,18 +469,26 @@ def commit(state: Path, changes: dict, result: dict) -> None:
             for anc, anc_change in _link_ancestors_in(path, changes)
         ):
             continue
-        if _copy_dir_matches(path, change, changes):
+        if _copy_dir_matches(path, change, copy_children.get(path_str, {})):
             continue
         if snapshot(path) != change["before"]:
             raise Conflict(f"File changed after planning: {path}")
-    save_json(state / "pending.json", {"changes": changes, "result": result})
+        if _is_windows() and _uses_link_backup(change):
+            backup = _aside_path(path, tx_id)
+            if backup.exists() or is_link(backup):
+                raise Conflict(f"Temporary link backup already exists at {backup}")
+            backups[path_str] = backup
+    journal = {"tx_id": tx_id, "changes": changes, "result": result}
+    if backups:
+        journal["backups"] = {key: str(value) for key, value in backups.items()}
+    save_json(state / "pending.json", journal)
     try:
         for path_str, change in changes.items():
             path = Path(path_str)
-            if not _copy_dir_matches(path, change, changes) and snapshot(path) != change["before"]:
+            if not _copy_dir_matches(path, change, copy_children.get(path_str, {})) and snapshot(path) != change["before"]:
                 raise Conflict(f"File changed during apply: {path}")
             if change["current"] != change["before"]:
-                write(path, change["current"])
+                write(path, change["current"], backup=backups.get(path_str))
         save_json(state / "installation.json", result)
     except (OSError, ValueError):
         recover(state)

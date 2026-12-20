@@ -2,7 +2,7 @@
 
 The installer takes observed local paths and native capabilities from its host-local binding map. Record a separate route wherever the runtime, server, account directory or active settings differ. Routes that share a configuration target must both name the same backing path. The planner can then identify every affected route before changing it.
 
-Each entry in the map's `routes` array has a unique `id` and a `provider` of `claude`, `codex` or `antigravity`. Supply an absolute `instruction` path, an absolute `skills` root, or both, according to observed discovery. On Windows, links are created as directory junctions (which do not require admin or Developer Mode). Set `skill_delivery: "copy"` only if a provider cannot read links. A route with a verified T3 delegation toolkit can set `t3_delegation: true`. This adds conditional T3 guidance to the provider's instructions.
+Each entry in the map's `routes` array has a unique `id` and a `provider` of `claude`, `codex` or `antigravity`. Supply an absolute `instruction` path, an absolute `skills` root, or both, according to observed discovery. On Windows, links are created as directory junctions (which do not require admin or Developer Mode). Set `skill_delivery: "copy"` only if a provider cannot read links. To switch a route that already has links installed to `"copy"`, first remove `skills` from that route in `bindings.json` and run `harness.py install --apply` to remove the owned links, then add `skills` back with `"skill_delivery": "copy"` and run `harness.py install --apply`. A route with a verified T3 delegation toolkit can set `t3_delegation: true`. This adds conditional T3 guidance to the provider's instructions.
 
 ## Route options
 

@@ -51,7 +51,7 @@ jobs:
               n[:]=[x for x in n if "agent-harness" not in x]
               for x in n+f:
                   p=os.path.join(d,x)
-                  if os.path.islink(p): o[os.path.relpath(p,r)]=os.readlink(p)
+                  if os.path.islink(p) or os.path.isjunction(p): o[os.path.relpath(p,r)]=os.readlink(p)
                   elif os.path.isfile(p): o[os.path.relpath(p,r)]=hashlib.sha256(open(p,"rb").read()).hexdigest()
           print(json.dumps(o,sort_keys=True,indent=0))' "$H"
           }

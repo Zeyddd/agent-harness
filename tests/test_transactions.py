@@ -144,27 +144,26 @@ class TransactionTests(unittest.TestCase):
             r2.mkdir()
             active = state / "active"
             tx._create_link(active, r1)
-            aside = tx._aside_path(active)
+            tx_id = "abc123def456"
+            aside = tx._aside_path(active, tx_id)
             changes = {str(active): {
                 "before": {"kind": "link", "target": str(r1)},
                 "current": {"kind": "link", "target": str(r2)},
                 "routes": ["codex"],
             }}
-            tx.save_json(state / "pending.json", {"changes": changes, "result": {"revision": "r2"}})
+            tx.save_json(state / "installation.json", {"revision": "r1"})
 
             real_replace = tx.os.replace
-            calls = []
-
-            def stop_on_second(src, dst):
-                calls.append((Path(src), Path(dst)))
-                if len(calls) == 2:
+            def stop_before_placing_active(src, dst):
+                if Path(dst) == active:
                     raise SimulatedStop("stopped after rename aside")
                 return real_replace(src, dst)
 
             with patch.object(tx, "_is_windows", return_value=True), \
-                 patch.object(tx.os, "replace", side_effect=stop_on_second):
+                 patch.object(tx.secrets, "token_hex", return_value=tx_id), \
+                 patch.object(tx.os, "replace", side_effect=stop_before_placing_active):
                 with self.assertRaises(SimulatedStop):
-                    tx.write(active, changes[str(active)]["current"])
+                    tx.commit(state, changes, {"revision": "r2"})
 
             self.assertFalse(active.exists() or tx.is_link(active))
             self.assertTrue(tx.is_link(aside))
@@ -184,7 +183,8 @@ class TransactionTests(unittest.TestCase):
             r1.mkdir()
             r2.mkdir()
             active = state / "active"
-            aside = tx._aside_path(active)
+            tx_id = "abc123def456"
+            aside = tx._aside_path(active, tx_id)
             tx._create_link(active, r2)
             tx._create_link(aside, r1)
             changes = {str(active): {
@@ -192,7 +192,12 @@ class TransactionTests(unittest.TestCase):
                 "current": {"kind": "link", "target": str(r2)},
                 "routes": ["codex"],
             }}
-            tx.save_json(state / "pending.json", {"changes": changes, "result": {"revision": "r2"}})
+            tx.save_json(state / "pending.json", {
+                "tx_id": tx_id,
+                "backups": {str(active): str(aside)},
+                "changes": changes,
+                "result": {"revision": "r2"},
+            })
 
             self.assertTrue(tx.recover(state))
             self.assertEqual(tx.snapshot(active), {"kind": "link", "target": str(r1)})
@@ -207,7 +212,8 @@ class TransactionTests(unittest.TestCase):
             for folder in (r1, r2, rogue):
                 folder.mkdir()
             active = state / "active"
-            aside = tx._aside_path(active)
+            tx_id = "abc123def456"
+            aside = tx._aside_path(active, tx_id)
             tx._create_link(active, rogue)
             tx._create_link(aside, r1)
             changes = {str(active): {
@@ -215,7 +221,12 @@ class TransactionTests(unittest.TestCase):
                 "current": {"kind": "link", "target": str(r2)},
                 "routes": ["codex"],
             }}
-            tx.save_json(state / "pending.json", {"changes": changes, "result": {"revision": "r2"}})
+            tx.save_json(state / "pending.json", {
+                "tx_id": tx_id,
+                "backups": {str(active): str(aside)},
+                "changes": changes,
+                "result": {"revision": "r2"},
+            })
 
             with self.assertRaises(tx.Conflict):
                 tx.recover(state)
@@ -268,6 +279,241 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual(skill_md.read_bytes(), b"copy skill\n")
             self.assertEqual(helper.read_bytes(), b"helper\n")
             self.assertEqual((release / "skills" / "alpha" / "SKILL.md").read_bytes(), b"release skill\n")
+
+    def test_interrupted_restore_after_copy_to_link_migration_recovers(self):
+        class SimulatedStop(BaseException):
+            pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            state = root / "state"
+            release = state / "releases" / "r1"
+            (release / "skills" / "alpha").mkdir(parents=True)
+            (release / "skills" / "alpha" / "SKILL.md").write_bytes(b"release skill\n")
+            skill_dir = root / "skills" / "alpha"
+            (skill_dir / "sub").mkdir(parents=True)
+            skill_md = skill_dir / "SKILL.md"
+            helper = skill_dir / "sub" / "helper.txt"
+            skill_md.write_bytes(b"copy skill\n")
+            helper.write_bytes(b"helper\n")
+            previous = {
+                str(skill_md): {"before": {"kind": "missing"}, "current": tx.snapshot(skill_md), "routes": ["codex"]},
+                str(helper): {"before": {"kind": "missing"}, "current": tx.snapshot(helper), "routes": ["codex"]},
+            }
+            active = state / "active"
+            mutations = [
+                SimpleNamespace(path=active, content=None, link=release, mode=None, routes=("codex",)),
+                SimpleNamespace(path=skill_dir, content=None, link=active / "skills" / "alpha", mode=None, routes=("codex",)),
+            ]
+            changes = tx.differences(mutations, previous)
+            record = tx.history({"owned": previous}, changes, checkout=str(root), revision="r1", root=release, routes={})
+            tx.commit(state, changes, record)
+
+            # Stop restore after the first copied file is recreated.
+            real_write = tx.write
+            written = []
+
+            def stop_after_first_file(path, value, *args, **kwargs):
+                real_write(path, value, *args, **kwargs)
+                if Path(path) in (skill_md, helper):
+                    written.append(Path(path))
+                    raise SimulatedStop("stopped mid-restore")
+
+            with patch.object(tx, "write", side_effect=stop_after_first_file):
+                with self.assertRaises(SimulatedStop):
+                    tx.restore(state, record)
+
+            self.assertEqual(len(written), 1)
+            self.assertFalse(tx.is_link(skill_dir))
+            self.assertTrue((state / "pending.json").exists())
+
+            self.assertTrue(tx.recover(state))
+            self.assertTrue(tx.is_link(skill_dir))
+            self.assertEqual((skill_dir / "SKILL.md").read_bytes(), b"release skill\n")
+            self.assertEqual((release / "skills" / "alpha" / "SKILL.md").read_bytes(), b"release skill\n")
+            self.assertFalse((state / "pending.json").exists())
+
+            # Stop restore before removing the link; recovery must not touch release files.
+            def stop_before_link_removal(path, value, *args, **kwargs):
+                if Path(path) == skill_dir:
+                    raise SimulatedStop("stopped before removing link")
+                return real_write(path, value, *args, **kwargs)
+
+            with patch.object(tx, "write", side_effect=stop_before_link_removal):
+                with self.assertRaises(SimulatedStop):
+                    tx.restore(state, record)
+
+            self.assertTrue(tx.recover(state))
+            self.assertTrue(tx.is_link(skill_dir))
+            self.assertEqual((release / "skills" / "alpha" / "SKILL.md").read_bytes(), b"release skill\n")
+
+            # Stop recovery itself after deleting the recreated file (leaving empty sub/).
+            with patch.object(tx, "write", side_effect=stop_after_first_file):
+                with self.assertRaises(SimulatedStop):
+                    tx.restore(state, record)
+
+            def stop_after_child_delete(path, value, *args, **kwargs):
+                real_write(path, value, *args, **kwargs)
+                if Path(path) in (skill_md, helper) and value["kind"] == "missing":
+                    raise SimulatedStop("stopped mid-recovery")
+
+            with patch.object(tx, "write", side_effect=stop_after_child_delete):
+                with self.assertRaises(SimulatedStop):
+                    tx.recover(state)
+
+            self.assertTrue(tx.recover(state))
+            self.assertTrue(tx.is_link(skill_dir))
+            self.assertEqual((release / "skills" / "alpha" / "SKILL.md").read_bytes(), b"release skill\n")
+
+    def test_interrupting_recovery_of_windows_link_swap_still_recovers(self):
+        class SimulatedStop(BaseException):
+            pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            state = root / "state"
+            state.mkdir()
+            r1, r2 = root / "r1", root / "r2"
+            r1.mkdir()
+            r2.mkdir()
+            active = state / "active"
+            tx._create_link(active, r1)
+            changes = {str(active): {
+                "before": {"kind": "link", "target": str(r1)},
+                "current": {"kind": "link", "target": str(r2)},
+                "routes": ["codex"],
+            }}
+            tx.save_json(state / "installation.json", {"revision": "r1"})
+
+            # Simulate an update that switched active -> r2 and stopped before updating installation.json.
+            with patch.object(tx, "_is_windows", return_value=True):
+                tx.write(active, changes[str(active)]["current"])
+            tx.save_json(state / "pending.json", {"changes": changes, "result": {"revision": "r2"}})
+
+            real_replace = tx.os.replace
+            def stop_after_rename_aside(src, dst):
+                if Path(dst) == active:
+                    raise SimulatedStop("stopped during recovery swap")
+                return real_replace(src, dst)
+
+            with patch.object(tx, "_is_windows", return_value=True), \
+                 patch.object(tx.os, "replace", side_effect=stop_after_rename_aside):
+                with self.assertRaises(SimulatedStop):
+                    tx.recover(state)
+
+            self.assertFalse(active.exists() or tx.is_link(active))
+            with patch.object(tx, "_is_windows", return_value=True):
+                self.assertTrue(tx.recover(state))
+            self.assertEqual(tx.snapshot(active), {"kind": "link", "target": str(r1)})
+            self.assertFalse((state / "pending.json").exists())
+
+            # Also handle interruption right after restoring before and before removing the reverse backup.
+            tx_id = "rev123def456"
+            aside = tx._aside_path(active, tx_id)
+            tx._create_link(aside, r2)
+            tx.save_json(state / "pending.json", {
+                "tx_id": tx_id,
+                "backups": {str(active): str(aside)},
+                "changes": changes,
+                "result": {"revision": "r2"},
+            })
+            with patch.object(tx, "_is_windows", return_value=True):
+                self.assertTrue(tx.recover(state))
+            self.assertEqual(tx.snapshot(active), {"kind": "link", "target": str(r1)})
+            self.assertFalse(aside.exists() or tx.is_link(aside))
+
+    def test_refused_swap_preserves_existing_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            state = root / "state"
+            state.mkdir()
+            r1, r2 = root / "r1", root / "r2"
+            r1.mkdir()
+            r2.mkdir()
+            active = state / "active"
+            tx._create_link(active, r1)
+            legacy_backup = active.with_name(f".{active.name}.harness-old")
+            tx._create_link(legacy_backup, r1)
+            changes = {str(active): {
+                "before": {"kind": "link", "target": str(r1)},
+                "current": {"kind": "link", "target": str(r2)},
+                "routes": ["codex"],
+            }}
+            tx.save_json(state / "installation.json", {"revision": "r1"})
+
+            # Legacy backup name does not block the transaction and is not deleted.
+            with patch.object(tx, "_is_windows", return_value=True):
+                tx.commit(state, changes, {"revision": "r2"})
+            self.assertEqual(tx.snapshot(active), {"kind": "link", "target": str(r2)})
+            self.assertTrue(tx.is_link(legacy_backup))
+            self.assertEqual(tx.snapshot(legacy_backup), {"kind": "link", "target": str(r1)})
+
+            # A collision with the transaction's own backup path refuses before writing pending.json.
+            changes_back = {str(active): {
+                "before": {"kind": "link", "target": str(r2)},
+                "current": {"kind": "link", "target": str(r1)},
+                "routes": ["codex"],
+            }}
+            tx._remove_entry(legacy_backup)
+            tx._create_link(legacy_backup, r2)
+            with patch.object(tx, "_is_windows", return_value=True), \
+                 patch.object(tx, "_aside_path", return_value=legacy_backup):
+                with self.assertRaises(tx.Conflict):
+                    tx.commit(state, changes_back, {"revision": "r1"})
+            self.assertFalse((state / "pending.json").exists())
+            self.assertTrue(tx.is_link(legacy_backup))
+            self.assertEqual(tx.snapshot(legacy_backup), {"kind": "link", "target": str(r2)})
+            self.assertEqual(tx.snapshot(active), {"kind": "link", "target": str(r2)})
+
+            # Even if a journal-recorded backup unexpectedly matches before while live is still before,
+            # recovery must refuse and leave the backup untouched.
+            tx_id = "race123def45"
+            tx.save_json(state / "pending.json", {
+                "tx_id": tx_id,
+                "backups": {str(active): str(legacy_backup)},
+                "changes": changes_back,
+                "result": {"revision": "r1"},
+            })
+            with self.assertRaises(tx.Conflict):
+                tx.recover(state)
+            self.assertTrue(tx.is_link(legacy_backup))
+            self.assertEqual(tx.snapshot(legacy_backup), {"kind": "link", "target": str(r2)})
+            (state / "pending.json").unlink()
+
+            # Ordinary file recovery ignores leftover .harness-old files beside it.
+            plain = root / "config.txt"
+            plain_backup = plain.with_name(f".{plain.name}.harness-old")
+            plain.write_bytes(b"new")
+            plain_backup.write_bytes(b"old")
+            tx.save_json(state / "pending.json", {
+                "changes": {str(plain): {"before": file_state(b"old"), "current": file_state(b"new")}},
+                "result": {"revision": "next"},
+            })
+            self.assertTrue(tx.recover(state))
+            self.assertEqual(plain.read_bytes(), b"old")
+            self.assertEqual(plain_backup.read_bytes(), b"old")
+
+    def test_copy_dir_conversion_preserves_unexpected_empty_dir(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            release = root / "releases" / "r1"
+            (release / "skills" / "alpha").mkdir(parents=True)
+            (release / "skills" / "alpha" / "SKILL.md").write_bytes(b"release skill\n")
+            skill_dir = root / "skills" / "alpha"
+            skill_dir.mkdir(parents=True)
+            skill_md = skill_dir / "SKILL.md"
+            skill_md.write_bytes(b"copy skill\n")
+            personal_dir = skill_dir / "personal"
+            personal_dir.mkdir()
+            previous = {
+                str(skill_md): {"before": {"kind": "missing"}, "current": tx.snapshot(skill_md), "routes": ["codex"]},
+            }
+            mutations = [
+                SimpleNamespace(path=skill_dir, content=None, link=release / "skills" / "alpha", mode=None, routes=("codex",)),
+            ]
+            with self.assertRaisesRegex(tx.Conflict, "Expected a file or link"):
+                tx.differences(mutations, previous)
+            self.assertTrue(personal_dir.is_dir())
 
     def test_copy_dir_conversion_refuses_edited_and_unowned_files(self):
         with tempfile.TemporaryDirectory() as directory:
