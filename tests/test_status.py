@@ -39,7 +39,10 @@ class BehindMain(unittest.TestCase):
     def test_reports_commits_behind(self):
         note = harness.behind_note({"checkout": str(self.work), "revision": self.installed})
         self.assertIn(f"installed {self.installed[:7]}", note)
-        self.assertIn("2 commits behind; run update", note)
+        self.assertIn("2 commits behind", note)
+        self.assertIn(f"git pull --ff-only in {self.work}", note)
+        self.assertIn("harness.py install --apply", note)
+        self.assertNotIn("run update", note)
 
     def test_silent_when_up_to_date(self):
         head = run(self.work, "rev-parse", "HEAD")
@@ -58,6 +61,15 @@ class BehindMain(unittest.TestCase):
             harness.status(Path(state))
         json.loads(out.getvalue())
         self.assertIn("commits behind", err.getvalue())
+        self.assertIn("git pull --ff-only", err.getvalue())
+        self.assertIn("harness.py install --apply", err.getvalue())
+
+    def test_update_subcommand_is_removed(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+            harness.main(["update"])
+        self.assertNotEqual(caught.exception.code, 0)
+        self.assertIn("invalid choice: 'update'", err.getvalue())
 
 
 if __name__ == "__main__":

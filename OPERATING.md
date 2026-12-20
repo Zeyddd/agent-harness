@@ -233,28 +233,31 @@ Choose the provider, model and effort before starting work, with Auto when verif
 
 ### Update
 
-Run the update on each named host, through its native shell or SSH, with `APPROVED_COMMIT` set to the full commit ID. Offline hosts stay pending. Each host needs a credential that can read the repository.
+Run the update from the harness checkout on each named host, through its native shell or SSH, with `APPROVED_COMMIT` set to the full commit ID. Offline hosts stay pending. Each host needs a credential that can read the repository.
 
 ```sh
-python3 scripts/harness.py update "$APPROVED_COMMIT"
-python3 scripts/harness.py update "$APPROVED_COMMIT" --apply
-python3 scripts/harness.py restore
-python3 scripts/harness.py restore --apply
+git fetch origin && git merge --ff-only "$APPROVED_COMMIT"
+python3 scripts/harness.py install
+python3 scripts/harness.py install --apply
+python3 scripts/harness.py verify
 ```
 
-- Run from the matching harness revision when it changes the adapter code. `--checkout` can point at the canonical Git checkout when you run a separately staged installer script. Keep the pinned parser path available if the change touches existing JSON or JSONC.
-- Updates fetch on request and stage committed content apart from live provider files. Apply waits for affected task boundaries. A diverging local edit is kept and its path reported. `restore` checks for intervening changes. The journal recovers interrupted updates, stopping on a local edit to a target file.
+If you have local commits (such as a policy edit), `git merge --ff-only` stops instead of discarding them; rebase or merge them onto `"$APPROVED_COMMIT"` yourself, then run the `install` and `verify` commands above.
+
+- `install` always stages committed `HEAD` from the checkout using that checkout's own installer. Keep the pinned parser path available if the change touches existing JSON or JSONC.
+- Apply at a quiet task boundary. A diverging local edit to a target file is kept and its path reported.
 - After changed startup guidance or settings, refresh affected native sessions at a quiet boundary, keep their conversations, and confirm the loaded guidance.
 - T3 is not pinned. Update it only with the user's yes, then run [After a T3 update](#after-a-t3-update).
 - The installer restores only files it owns. Recover project work and provider histories from your own backup into an isolated directory and bring back only what you need. Keep backups and keys outside Git.
 - Compare with another host over SSH, read-only: `python3 scripts/harness.py verify --compare-hosts SSH_HOST`.
+- **If an install broke or was interrupted:** `restore` checks for intervening changes and rolls back only the most recent install; the journal recovers interrupted installs and stops on a local edit to a target file. Preview with `python3 scripts/harness.py restore`, then run `python3 scripts/harness.py restore --apply`.
 
 ### Scoped update credential
 
-If the default HTTPS credential fails and GitHub CLI has the intended account on that host, use it for this update only. Check that `origin` uses HTTPS on `github.com`, and set `FORGE_ACCOUNT` to the GitHub login that can read the repository. Run from the harness checkout.
+If the default HTTPS credential fails and GitHub CLI has the intended account on that host, use it for this fetch only. Check that `origin` uses HTTPS on `github.com`, and set `FORGE_ACCOUNT` to the GitHub login that can read the repository. Run from the harness checkout.
 
 ```sh
-scoped_harness_update() (
+scoped_harness_fetch() (
   set +x
   unset GH_TOKEN GITHUB_TOKEN GH_DEBUG GIT_TRACE GIT_TRACE_CURL GIT_CURL_VERBOSE
   PATH="$HOME/.local/bin:$PATH"
@@ -265,14 +268,17 @@ scoped_harness_update() (
   export GH_TOKEN="$credential" GIT_TERMINAL_PROMPT=0
   export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=
   export GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1='!gh auth git-credential'
-  python3 scripts/harness.py update "$@"
+  git fetch origin
 )
 
-scoped_harness_update "$APPROVED_COMMIT"
-scoped_harness_update "$APPROVED_COMMIT" --apply
+scoped_harness_fetch
+git merge --ff-only "$APPROVED_COMMIT"
+python3 scripts/harness.py install
+python3 scripts/harness.py install --apply
+python3 scripts/harness.py verify
 ```
 
-For an offline host, a verified Git bundle can carry the pinned commit: check its full commit ID, keep the durable origin and branch, and use the matching installer code.
+For an offline host, a verified Git bundle can carry the pinned commit: check its full commit ID, keep the durable origin and branch, and run `install` from that checkout.
 
 ### Remote use with T3 Connect
 

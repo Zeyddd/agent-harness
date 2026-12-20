@@ -163,11 +163,11 @@ On Linux the state folder is `~/.local/state/agent-harness`. Add `--native codex
 ## Update
 
 ```sh
-git pull
+git pull --ff-only
 python3 scripts/harness.py install --apply
 ```
 
-Your own commits, such as a policy edit, are kept.
+`install` always uses the checkout's `HEAD` with that checkout's own installer, so your own commits (such as a policy edit) are kept. Run `python3 scripts/harness.py install` first to preview the changes.
 
 ## Licence, contributing, security
 
