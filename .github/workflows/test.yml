@@ -67,6 +67,12 @@ jobs:
             python scripts/harness.py --state-dir "$S" restore --apply
             snap > "$RUNNER_TEMP/after-$name"
             diff "$RUNNER_TEMP/before-$name" "$RUNNER_TEMP/after-$name"
+            python scripts/harness.py --state-dir "$S" install --checkout "$PWD" --apply
+            python scripts/harness.py --state-dir "$S" uninstall
+            python scripts/harness.py --state-dir "$S" uninstall --apply
+            test ! -e "$S"
+            snap > "$RUNNER_TEMP/after-uninstall-$name"
+            diff "$RUNNER_TEMP/before-$name" "$RUNNER_TEMP/after-uninstall-$name"
           }
           cycle claude --native claude
           cycle all --native claude --native codex --native antigravity

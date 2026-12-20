@@ -306,6 +306,8 @@ def main(argv=None) -> int:
         if name == "update":
             command.add_argument("revision", nargs="?")
     commands.add_parser("status")
+    uninstall = commands.add_parser("uninstall", help="Remove everything the harness owns and its state folder")
+    uninstall.add_argument("--apply", action="store_true", help="Apply at an observed quiet task boundary")
     verify = commands.add_parser("verify", help="Check this install is intact, or compare it with another host")
     verify.add_argument("--compare-hosts", metavar="SSH_HOST", help="Compare with this ssh host, read-only")
     forge = commands.add_parser("forge", help="Run a forge API request under a verified existing account")
@@ -391,6 +393,10 @@ def main(argv=None) -> int:
             return safe_merge_command(state, args)
         elif args.command == "restore":
             do_restore(state, args)
+        elif args.command == "uninstall":
+            from uninstall import run as uninstall_run
+
+            return uninstall_run(state, args.apply)
         else:
             apply_revision(state, args, args.command == "update")
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:

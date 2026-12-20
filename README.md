@@ -95,7 +95,14 @@ python3 scripts/harness.py restore          # preview
 python3 scripts/harness.py restore --apply
 ```
 
-`restore` rolls back the most recent install only ([scripts/transactions.py](scripts/transactions.py)). To remove everything: run `restore --apply`, delete the marked blocks from each tool's instructions file and the git config, remove the harness entries from each tool's settings, delete the links in each skills folder, then delete the harness state folder (`~/Library/Application Support/agent-harness` on macOS, `~/.local/state/agent-harness` on Linux, `%LOCALAPPDATA%\agent-harness` on Windows). Its `installation.json` records every file and value the harness owns.
+`restore` rolls back the most recent install only ([scripts/transactions.py](scripts/transactions.py)). To remove everything:
+
+```sh
+python3 scripts/harness.py uninstall          # preview
+python3 scripts/harness.py uninstall --apply
+```
+
+`uninstall` removes only what the harness owns (putting back files it changed and removing its blocks and settings from shared files), leaves and lists any owned file you edited, and deletes the harness state folder last if everything succeeded.
 
 ## Make it yours
 
