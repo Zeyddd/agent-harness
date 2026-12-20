@@ -101,13 +101,13 @@ def binding_config(state: Path) -> dict:
 def running_checkout(requested: Path | None, installation: dict) -> Path:
     recorded = installation.get("checkout")
     if not (ROOT / ".git").exists():
-        where = recorded or "your git checkout"
-        hint = f" Change into {where} and rerun the same command as python3 scripts/harness.py, without --checkout."
+        script = Path(recorded) / "scripts" / "harness.py" if recorded else Path("<your checkout>") / "scripts" / "harness.py"
+        hint = f' Rerun the same command as python3 "{script}", without --checkout.'
         raise Conflict(f"{ROOT / 'scripts' / 'harness.py'} is an installed release copy, not a git checkout.{hint}")
     if requested is not None and Path(requested).expanduser().resolve() != ROOT:
         resolved = Path(requested).expanduser().resolve()
         raise Conflict(f"--checkout names {resolved}, but this script runs from {ROOT}. "
-                       f"Change into {resolved} and rerun the same command as python3 scripts/harness.py, without --checkout.")
+                       f'Rerun the same command as python3 "{resolved / "scripts" / "harness.py"}", without --checkout.')
     return ROOT
 
 
