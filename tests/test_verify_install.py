@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import shlex
 import tempfile
 import unittest
 from pathlib import Path
@@ -121,7 +122,7 @@ class VerifyInstall(unittest.TestCase):
 
     def test_a_launch_argument_naming_a_deleted_instruction_file_fails(self):
         instruction = self.state / "instructions" / "claude-t3.md"
-        arguments = f"--append-system-prompt-file {instruction}"
+        arguments = shlex.join(["--append-system-prompt-file", str(instruction)])
         key = '["providerInstances", "claudeAgent", "config", "launchArgs"]'
         self.settings.write_text(json.dumps({"providerInstances": {"claudeAgent": {"config": {"launchArgs": arguments}}}}))
         self.record["owned"][str(self.settings)]["claims"]["values"] = {key: arguments}

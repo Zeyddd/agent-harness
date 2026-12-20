@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import shlex
 import os
 import tempfile
 import tomllib
@@ -235,7 +236,7 @@ class ProviderBindingsTest(unittest.TestCase):
         settings.write_text("{}")
         route = {"id": "claude-t3", "provider": "claude", "t3_delegation": True, "instruction": str(instruction)}
         defaults = {"id": "t3-defaults", "provider": "claude", "t3_settings": str(settings),
-                    "t3_provider_bindings": {"claudeAgent": {"launchArgs": f"--append-system-prompt-file {instruction}"}}}
+                    "t3_provider_bindings": {"claudeAgent": {"launchArgs": shlex.join(["--append-system-prompt-file", str(instruction)])}}}
         first = {item.path: item for item in self.mutations(defaults, route)}
         instruction.parent.mkdir(parents=True)
         instruction.write_bytes(first[instruction].content)
@@ -245,7 +246,7 @@ class ProviderBindingsTest(unittest.TestCase):
         self.assertIn(BEGIN.encode(), second[instruction].content)
         instruction.write_bytes(second[instruction].content)
         problems = verify_install.missing_launch_files(
-            ["providerInstances", "claudeAgent", "config", "launchArgs"], f"--append-system-prompt-file {instruction}")
+            ["providerInstances", "claudeAgent", "config", "launchArgs"], shlex.join(["--append-system-prompt-file", str(instruction)]))
         self.assertEqual(problems, [])
 
     def test_reinstall_keeps_an_edited_t3_instruction_block(self) -> None:
