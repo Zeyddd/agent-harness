@@ -67,19 +67,6 @@ class Extras(ClaimsCase):
         self.assertNotIn("disallowedTools", explore)
         self.assertNotIn("env", data)
 
-    def test_restore_returns_claude_files_to_their_earlier_state(self):
-        home = self.host / "claude"
-        home.mkdir()
-        settings = home / "settings.json"
-        self.write_json(settings, {"theme": "dark"})
-        before = settings.read_bytes()
-        self.routes = [{"id": "claude", "provider": "claude", "settings": str(settings),
-                        "hooks": True, "helper_agents": True}]
-        self.apply()
-        tx.restore(self.fixture.state, self.installation)
-        self.assertEqual(settings.read_bytes(), before)
-        self.assertFalse((home / "agents" / "Explore.md").exists())
-
     def test_turning_the_flags_off_removes_only_the_harness_entries(self):
         home = self.host / "claude"
         home.mkdir()

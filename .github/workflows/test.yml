@@ -39,34 +39,24 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r adapters/requirements-jsonc.txt
-      - name: Install, verify and restore in a throwaway home
+      - name: Install and verify in a throwaway home
         run: |
-          H="$RUNNER_TEMP/home"
-          mkdir -p "$H/.claude" "$H/.codex" "$H/.gemini"
-          export HOME="$H" USERPROFILE="$H" LOCALAPPDATA="$H/AppData/Local" GIT_CONFIG_GLOBAL="$H/.gitconfig"
-          snap() {
-            python -c 'import hashlib,json,os,sys
-          r=sys.argv[1];o={}
-          for d,n,f in os.walk(r):
-              n[:]=[x for x in n if "agent-harness" not in x]
-              for x in n+f:
-                  p=os.path.join(d,x)
-                  if os.path.islink(p) or os.path.isjunction(p): o[os.path.relpath(p,r)]=os.readlink(p)
-                  elif os.path.isfile(p): o[os.path.relpath(p,r)]=hashlib.sha256(open(p,"rb").read()).hexdigest()
-          print(json.dumps(o,sort_keys=True,indent=0))' "$H"
-          }
           cycle() {
             name=$1; shift
-            S="$H/agent-harness-$name"
-            snap > "$RUNNER_TEMP/before-$name"
+            H="$RUNNER_TEMP/home-$name"
+            mkdir -p "$H/.claude" "$H/.codex" "$H/.gemini"
+            export HOME="$H" USERPROFILE="$H" LOCALAPPDATA="$H/AppData/Local" GIT_CONFIG_GLOBAL="$H/.gitconfig"
+            S="$H/agent-harness"
             python scripts/bootstrap_bindings.py --state-dir "$S" "$@" --write
             python scripts/harness.py --state-dir "$S" install --checkout "$PWD"
             python scripts/harness.py --state-dir "$S" install --checkout "$PWD" --apply
             python scripts/harness.py --state-dir "$S" verify | tee "$RUNNER_TEMP/verify-$name"
             test "$(tail -n 1 "$RUNNER_TEMP/verify-$name")" = OK
-            python scripts/harness.py --state-dir "$S" restore --apply
-            snap > "$RUNNER_TEMP/after-$name"
-            diff "$RUNNER_TEMP/before-$name" "$RUNNER_TEMP/after-$name"
+            if python scripts/harness.py --state-dir "$S" restore --apply 2>"$RUNNER_TEMP/restore-$name"; then
+              echo "expected restore without a previous revision to fail" >&2
+              exit 1
+            fi
+            grep -q "git checkout" "$RUNNER_TEMP/restore-$name"
           }
           cycle claude --native claude
           cycle all --native claude --native codex --native antigravity

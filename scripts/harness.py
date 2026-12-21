@@ -16,7 +16,7 @@ import tarfile
 from pathlib import Path
 
 import catalogue
-from transactions import PRIVATE_DIR_MODE, Conflict, commit, differences, history, is_link, load_json, locked, recover, restore, staging_dir
+from transactions import PRIVATE_DIR_MODE, Conflict, commit, differences, history, is_link, load_json, locked, previous_revision, recover, staging_dir
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -112,9 +112,73 @@ def running_checkout(requested: Path | None, installation: dict) -> Path:
     return ROOT
 
 
-def apply_revision(state: Path, args: argparse.Namespace) -> None:
+def resolve_commit(checkout: Path, revision: str) -> str | None:
+    if not isinstance(revision, str) or not REVISION.fullmatch(revision):
+        return None
+    result = subprocess.run(
+        ["git", "-C", str(checkout), "cat-file", "-e", f"{revision}^{{commit}}"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+    )
+    return revision if result.returncode == 0 else None
+
+
+def _install_revision(
+    state: Path, checkout: Path, installation: dict, revision: str,
+    config: dict, apply: bool, *, clear_previous: bool = False,
+    warn_uncommitted: bool = True,
+) -> None:
     from adapters.bindings import plan
 
+    roots = state / "releases"
+    live_root = roots / revision
+    routes = {route["id"] for route in config["routes"]}
+
+    with staging_dir(state, "stage-") as tmp:
+        staged = extract_revision(checkout, revision, tmp)
+        previous = installation.get("owned", {})
+        mutations = plan(staged, config, state, previous, live_root=live_root)
+        changes = differences(mutations, previous)
+        affected = {route for change in changes.values() for route in change["routes"]}
+        notes = [note for mutation in mutations for note in mutation.notes]
+        if warn_uncommitted and git(checkout, "status", "--porcelain", "--", "policy/personal-policy.md"):
+            notes.insert(0, "policy/personal-policy.md has uncommitted changes. The installer uses committed files "
+                            "only, so that edit will not be installed until you commit it.")
+        print(json.dumps({
+            "revision": revision,
+            "affected_routes": sorted(affected),
+            "planned_paths": list(changes),
+            "notes": notes,
+            "apply_requested": bool(apply and routes),
+        }, indent=2))
+        if not apply or not routes:
+            return
+        roots.mkdir(exist_ok=True, mode=PRIVATE_DIR_MODE)
+        if live_root.exists() or is_link(live_root):
+            if is_link(live_root) or not live_root.is_dir():
+                raise Conflict(f"Invalid release destination: {live_root}")
+            verify_release(live_root, staged)
+        else:
+            staged.replace(live_root)
+        applied_routes = {route_id: {"revision": revision, "root": str(live_root)} for route_id in routes}
+        result = history(
+            installation, changes, checkout=str(checkout), revision=revision,
+            root=live_root, routes=applied_routes,
+        )
+        if clear_previous:
+            result["previous_revision"] = None
+        commit(state, changes, result)
+        try:
+            prune_releases(state, result)
+            cleanup_error = None
+        except OSError as error:
+            cleanup_error = str(error)
+        print(json.dumps({"revision": revision, "applied": True}))
+        if cleanup_error:
+            print(f"Old releases were not pruned: {cleanup_error}", file=sys.stderr)
+        print("Refresh affected provider sessions at a quiet boundary; preserve their conversations.")
+
+
+def apply_revision(state: Path, args: argparse.Namespace) -> None:
     with locked(state):
         config = binding_config(state)
         if (state / "pending.json").exists():
@@ -128,51 +192,7 @@ def apply_revision(state: Path, args: argparse.Namespace) -> None:
         config = binding_config(state)
         if not config.get("routes"):
             raise Conflict(f"No observed routes recorded in {state / 'bindings.json'}.")
-        roots = state / "releases"
-        live_root = roots / revision
-        routes = {route["id"] for route in config["routes"]}
-
-        with staging_dir(state, "stage-") as tmp:
-            staged = extract_revision(checkout, revision, tmp)
-            previous = installation.get("owned", {})
-            mutations = plan(staged, config, state, previous, live_root=live_root)
-            changes = differences(mutations, previous)
-            affected = {route for change in changes.values() for route in change["routes"]}
-            notes = [note for mutation in mutations for note in mutation.notes]
-            if git(checkout, "status", "--porcelain", "--", "policy/personal-policy.md"):
-                notes.insert(0, "policy/personal-policy.md has uncommitted changes. The installer uses committed files "
-                                "only, so that edit will not be installed until you commit it.")
-            print(json.dumps({
-                "revision": revision,
-                "affected_routes": sorted(affected),
-                "planned_paths": list(changes),
-                "notes": notes,
-                "apply_requested": bool(args.apply and routes),
-            }, indent=2))
-            if not args.apply or not routes:
-                return
-            roots.mkdir(exist_ok=True, mode=PRIVATE_DIR_MODE)
-            if live_root.exists() or is_link(live_root):
-                if is_link(live_root) or not live_root.is_dir():
-                    raise Conflict(f"Invalid release destination: {live_root}")
-                verify_release(live_root, staged)
-            else:
-                staged.replace(live_root)
-            applied_routes = {route_id: {"revision": revision, "root": str(live_root)} for route_id in routes}
-            result = history(
-                installation, changes, checkout=str(checkout), revision=revision,
-                root=live_root, routes=applied_routes,
-            )
-            commit(state, changes, result)
-            try:
-                prune_releases(state, result)
-                cleanup_error = None
-            except OSError as error:
-                cleanup_error = str(error)
-            print(json.dumps({"revision": revision, "applied": True}))
-            if cleanup_error:
-                print(f"Old releases were not pruned: {cleanup_error}", file=sys.stderr)
-            print("Refresh affected provider sessions at a quiet boundary; preserve their conversations.")
+        _install_revision(state, checkout, installation, revision, config, args.apply)
 
 
 def verify_release(active: Path, staged: Path) -> None:
@@ -199,16 +219,17 @@ def prune_releases(state: Path, installation: dict) -> None:
     roots = state / "releases"
     if not roots.is_dir():
         return
-    keep = set()
-    for record in (installation, installation.get("previous") or {}):
-        keep.add(record.get("root"))
-        keep.update(info["root"] for info in record.get("routes", {}).values())
-        for owned in record.get("owned", {}).values():
-            for version in (owned.get("before", {}), owned.get("current", {})):
-                if version.get("kind") == "link":
-                    target = Path(version["target"])
-                    if target.is_relative_to(roots):
-                        keep.add(str(roots / target.relative_to(roots).parts[0]))
+    keep = {installation.get("root")}
+    prev_rev = previous_revision(installation)
+    if prev_rev:
+        keep.add(str(roots / prev_rev))
+    keep.update(info["root"] for info in installation.get("routes", {}).values())
+    for owned in installation.get("owned", {}).values():
+        for version in (owned.get("before", {}), owned.get("current", {})):
+            if version.get("kind") == "link":
+                target = Path(version["target"])
+                if target.is_relative_to(roots):
+                    keep.add(str(roots / target.relative_to(roots).parts[0]))
     for folder in roots.iterdir():
         if folder.is_dir() and not is_link(folder) and REVISION.fullmatch(folder.name):
             if str(folder) not in keep:
@@ -271,15 +292,32 @@ def do_restore(state: Path, args: argparse.Namespace) -> None:
     with locked(state):
         installation = load_json(state / "installation.json", {})
         pending = (state / "pending.json").exists()
-        prior = installation.get("previous") or {}
-        if not pending and not prior:
-            raise Conflict("No interrupted update or previous working revision is recorded.")
-        print(json.dumps({"interrupted_update": pending, "previous_revision": prior.get("revision"),
-                          "paths": list(prior.get("changes", {}))}, indent=2))
-        if args.apply:
-            if not recover(state):
-                restore(state, installation)
-            prune_releases(state, load_json(state / "installation.json", {}))
+        prev_rev = previous_revision(installation)
+        if pending:
+            print(json.dumps({"interrupted_update": True, "previous_revision": prev_rev}, indent=2))
+            if args.apply:
+                if recover(state):
+                    print("Recovered an interrupted installation.")
+                prune_releases(state, load_json(state / "installation.json", {}))
+            return
+        if not prev_rev:
+            raise Conflict(
+                "No interrupted update or previous revision is recorded. "
+                "To install a specific commit, fetch it if this checkout does not have it, "
+                "then run git checkout <sha> and python3 scripts/harness.py install --apply."
+            )
+        checkout = running_checkout(None, installation)
+        if not resolve_commit(checkout, prev_rev):
+            raise Conflict(
+                f"Previous revision {prev_rev} is not in {checkout}. "
+                f"Fetch the missing history first (for example, git fetch --unshallow or git fetch origin {prev_rev}), "
+                f"or use a checkout that contains it, then run git checkout {prev_rev} and python3 scripts/harness.py install --apply."
+            )
+        config = binding_config(state)
+        if not config.get("routes"):
+            raise Conflict(f"No observed routes recorded in {state / 'bindings.json'}.")
+        _install_revision(state, checkout, installation, prev_rev, config, args.apply,
+                          clear_previous=True, warn_uncommitted=False)
 
 
 def safe_merge_command(state: Path, args: argparse.Namespace) -> int:
