@@ -460,7 +460,14 @@ def recover(state: Path) -> bool:
     for stage in active_staging:
         if (stage.exists() or is_link(stage)) and not _valid_staging_dir(stage):
             raise Conflict(f"Temporary staging directory conflicts with a local edit: {stage}")
-    if load_json(state / "installation.json") == journal["result"]:
+    journal_result = journal.get("result")
+    journal_tx = journal_result.get("tx_id") if isinstance(journal_result, dict) else None
+    installed = load_json(state / "installation.json")
+    if journal_tx:
+        committed = isinstance(installed, dict) and installed.get("tx_id") == journal_tx
+    else:
+        committed = installed == journal_result
+    if committed:
         for stage in active_staging:
             _remove_staging_dir(stage)
         for path_str, backup in backups.items():
@@ -539,6 +546,7 @@ def commit(state: Path, changes: dict, result: dict) -> None:
         return
     copy_children = _index_copy_children(changes)
     tx_id = secrets.token_hex(6)
+    result = {**result, "tx_id": tx_id}
     backups: dict[str, Path] = {}
     staging: dict[str, Path] = {}
     for path_str, change in changes.items():
@@ -590,6 +598,15 @@ def commit(state: Path, changes: dict, result: dict) -> None:
     (state / "pending.json").unlink()
 
 
+def previous_revision(installation: dict) -> str | None:
+    if "previous_revision" in installation:
+        return installation["previous_revision"] or None
+    prior = installation.get("previous")
+    if isinstance(prior, dict):
+        return prior.get("revision") or None
+    return None
+
+
 def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: Path, routes: dict) -> dict:
     owned = prior.get("owned", {}).copy()
     for path, change in changes.items():
@@ -606,39 +623,13 @@ def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: P
             owned.pop(path, None)
         else:
             owned[path] = {**change, "before": before}
+    prior_revision = prior.get("revision")
+    prev_rev = prior_revision if changes and prior_revision and prior_revision != revision else previous_revision(prior)
     return {
         "checkout": checkout,
         "revision": revision,
         "root": str(root),
         "routes": routes,
         "owned": owned,
-        "previous": (
-            {
-                "checkout": prior.get("checkout", checkout),
-                "revision": prior.get("revision"),
-                "root": prior.get("root"),
-                "routes": prior.get("routes", {}),
-                "owned": prior.get("owned", {}),
-                "changes": changes,
-            }
-            if changes
-            else prior.get("previous")
-        ),
+        "previous_revision": prev_rev,
     }
-
-
-def restore(state: Path, installation: dict) -> None:
-    prior = installation.get("previous")
-    if not prior:
-        raise Conflict("No previous installation is recorded.")
-    changes = {
-        path: {"before": change["current"], "current": change["before"],
-               "routes": change.get("routes", [])}
-        for path, change in reversed(list(prior["changes"].items()))
-        if change["before"] != change["current"]
-    }
-    commit(
-        state,
-        changes,
-        {key: value for key, value in prior.items() if key != "changes"} | {"previous": None},
-    )

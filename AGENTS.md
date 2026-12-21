@@ -46,7 +46,7 @@ Install only the chosen tools. Then stop for sign-ins. The user signs in to each
 
 ### 4. Remove the old harness
 
-Delete only the items approved in step 2. For files the harness owns, prefer `python3 scripts/harness.py restore` (preview, then `--apply`) over deleting by hand, because it puts back what was there before.
+Delete only the items approved in step 2. `python3 scripts/harness.py restore` only recovers an interrupted install or reinstalls the previous revision; it does not remove a first install.
 
 ### 5. Install the harness
 

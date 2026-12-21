@@ -16,6 +16,15 @@ def file_state(content):
     return {"kind": "file", "data": base64.b64encode(content).decode(), "mode": 0o644}
 
 
+def reverse_changes(changes):
+    return {
+        path: {"before": change["current"], "current": change["before"],
+               "routes": change.get("routes", [])}
+        for path, change in reversed(list(changes.items()))
+        if change["before"] != change["current"]
+    }
+
+
 class TransactionTests(unittest.TestCase):
     def test_link_receipt_matches_written_directory_link(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -47,7 +56,69 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual(record["owned"][str(target)]["before"], {"kind": "missing"})
             self.assertEqual(tx.differences([only_a], record["owned"]), {})
 
-    def test_apply_repeat_restore_and_preserve_divergence(self):
+    def test_interrupted_same_revision_repair_rolls_back_and_committed_tx_keeps_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            state = root / "state"
+            state.mkdir()
+            first = root / "first.txt"
+            second = root / "second.txt"
+            first.write_bytes(b"before-1\n")
+            second.write_bytes(b"before-2\n")
+            record = {"revision": "r1", "owned": {}}
+            tx.save_json(state / "installation.json", record)
+            changes = {
+                str(first): {"before": file_state(b"before-1\n"), "current": file_state(b"after-1\n"), "routes": ["a"]},
+                str(second): {"before": file_state(b"before-2\n"), "current": file_state(b"after-2\n"), "routes": ["a"]},
+            }
+            real_write = tx.write
+
+            def fail_on_second(path, value, *args, **kwargs):
+                if Path(path) == second:
+                    raise OSError("permission denied on second file")
+                return real_write(path, value, *args, **kwargs)
+
+            with patch.object(tx, "write", side_effect=fail_on_second):
+                with self.assertRaises(OSError):
+                    tx.commit(state, changes, record)
+
+            self.assertEqual(first.read_bytes(), b"before-1\n")
+            self.assertEqual(second.read_bytes(), b"before-2\n")
+            self.assertFalse((state / "pending.json").exists())
+
+            # If installation.json was written for this tx before pending.json was unlinked, recovery keeps it.
+            real_unlink = Path.unlink
+            class SimulatedStop(BaseException):
+                pass
+
+            def stop_on_journal_unlink(self_path, *args, **kwargs):
+                if self_path == state / "pending.json":
+                    raise SimulatedStop("stopped before unlink")
+                return real_unlink(self_path, *args, **kwargs)
+
+            with patch.object(Path, "unlink", new=stop_on_journal_unlink):
+                with self.assertRaises(SimulatedStop):
+                    tx.commit(state, changes, record)
+
+            self.assertTrue((state / "pending.json").exists())
+            self.assertTrue(tx.recover(state))
+            self.assertEqual(first.read_bytes(), b"after-1\n")
+            self.assertEqual(second.read_bytes(), b"after-2\n")
+            self.assertFalse((state / "pending.json").exists())
+
+            # A legacy pending journal without tx_id in result still recovers via result equality.
+            first.write_bytes(b"after-1\n")
+            second.write_bytes(b"before-2\n")
+            tx.save_json(state / "pending.json", {
+                "changes": changes,
+                "result": {"revision": "r2", "owned": {}},
+            })
+            self.assertTrue(tx.recover(state))
+            self.assertEqual(first.read_bytes(), b"before-1\n")
+            self.assertEqual(second.read_bytes(), b"before-2\n")
+            self.assertFalse((state / "pending.json").exists())
+
+    def test_apply_repeat_and_preserve_divergence(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             target = root / "user.md"
@@ -64,11 +135,8 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual(tx.differences([mutation], record["owned"]), {})
             target.write_bytes(b"user correction")
             with self.assertRaises(tx.Conflict):
-                tx.restore(state, record)
+                tx.differences([mutation], record["owned"])
             self.assertEqual(target.read_bytes(), b"user correction")
-            target.write_bytes(mutation.content)
-            tx.restore(state, record)
-            self.assertEqual(target.read_bytes(), b"personal\n")
 
     def test_shared_file_records_claims_and_owned_file_refuses(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -233,7 +301,7 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual(tx.snapshot(active), {"kind": "link", "target": str(rogue)})
             self.assertEqual(tx.snapshot(aside), {"kind": "link", "target": str(r1)})
 
-    def test_copy_dir_converts_to_link_restores_and_recovers(self):
+    def test_copy_dir_converts_to_link_and_recovers(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             state = root / "state"
@@ -272,15 +340,7 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual(helper.read_bytes(), b"helper\n")
             self.assertEqual((release / "skills" / "alpha" / "SKILL.md").read_bytes(), b"release skill\n")
 
-            # Re-apply and verify normal restore() reverts back to copies without touching release files.
-            tx.commit(state, changes, record)
-            tx.restore(state, record)
-            self.assertFalse(tx.is_link(skill_dir))
-            self.assertEqual(skill_md.read_bytes(), b"copy skill\n")
-            self.assertEqual(helper.read_bytes(), b"helper\n")
-            self.assertEqual((release / "skills" / "alpha" / "SKILL.md").read_bytes(), b"release skill\n")
-
-    def test_interrupted_restore_after_copy_to_link_migration_recovers(self):
+    def test_interrupted_reverse_after_copy_to_link_migration_recovers(self):
         class SimulatedStop(BaseException):
             pass
 
@@ -319,9 +379,10 @@ class TransactionTests(unittest.TestCase):
                     written.append(Path(path))
                     raise SimulatedStop("stopped mid-restore")
 
+            undone = reverse_changes(changes)
             with patch.object(tx, "write", side_effect=stop_after_first_file):
                 with self.assertRaises(SimulatedStop):
-                    tx.restore(state, record)
+                    tx.commit(state, undone, {"revision": "r0"})
 
             self.assertEqual(len(written), 1)
             self.assertFalse(tx.is_link(skill_dir))
@@ -333,7 +394,7 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual((release / "skills" / "alpha" / "SKILL.md").read_bytes(), b"release skill\n")
             self.assertFalse((state / "pending.json").exists())
 
-            # Stop restore before removing the link; recovery must not touch release files.
+            # Stop reverse commit before removing the link; recovery must not touch release files.
             def stop_before_link_removal(path, value, *args, **kwargs):
                 if Path(path) == skill_dir:
                     raise SimulatedStop("stopped before removing link")
@@ -341,7 +402,7 @@ class TransactionTests(unittest.TestCase):
 
             with patch.object(tx, "write", side_effect=stop_before_link_removal):
                 with self.assertRaises(SimulatedStop):
-                    tx.restore(state, record)
+                    tx.commit(state, undone, {"revision": "r0"})
 
             self.assertTrue(tx.recover(state))
             self.assertTrue(tx.is_link(skill_dir))
@@ -350,7 +411,7 @@ class TransactionTests(unittest.TestCase):
             # Stop recovery itself after deleting the recreated file (leaving empty sub/).
             with patch.object(tx, "write", side_effect=stop_after_first_file):
                 with self.assertRaises(SimulatedStop):
-                    tx.restore(state, record)
+                    tx.commit(state, undone, {"revision": "r0"})
 
             def stop_after_child_delete(path, value, *args, **kwargs):
                 real_write(path, value, *args, **kwargs)
@@ -556,7 +617,7 @@ class TransactionTests(unittest.TestCase):
                 tx._remove_staging_dir(stage)
             self.assertTrue((stage / "entry" / "mine.txt").exists())
 
-    def test_hard_kill_during_restore_staging_recovers_and_cleans_staging(self):
+    def test_hard_kill_during_reverse_staging_recovers_and_cleans_staging(self):
         import subprocess
         import textwrap
 
@@ -586,6 +647,7 @@ class TransactionTests(unittest.TestCase):
             tx.commit(state, changes, record)
 
             scripts_dir = str(Path(__file__).resolve().parents[1] / "scripts")
+            undone = reverse_changes(changes)
             child = textwrap.dedent(f"""
                 import os, sys
                 from pathlib import Path
@@ -594,7 +656,7 @@ class TransactionTests(unittest.TestCase):
 
                 state = Path({str(state)!r})
                 skill_dir = Path({str(skill_dir)!r})
-                installation = tx.load_json(state / "installation.json")
+                undone = {undone!r}
                 real_fsync = tx.os.fsync
 
                 def kill_while_staging(fd):
@@ -603,7 +665,7 @@ class TransactionTests(unittest.TestCase):
                         os._exit(99)
 
                 tx.os.fsync = kill_while_staging
-                tx.restore(state, installation)
+                tx.commit(state, undone, {{"revision": "r0"}})
             """)
             proc = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 99, msg=proc.stderr or proc.stdout)
@@ -648,7 +710,7 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual(user_file.read_bytes(), b"mine\n")
             (state / "pending.json").unlink()
 
-    def test_fresh_restore_refuses_user_empty_dir_replacing_junction(self):
+    def test_reverse_commit_refuses_user_empty_dir_replacing_junction(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             state = root / "state"
@@ -678,7 +740,7 @@ class TransactionTests(unittest.TestCase):
             skill_dir.mkdir()
 
             with self.assertRaisesRegex(tx.Conflict, "Expected a file or link"):
-                tx.restore(state, record)
+                tx.commit(state, reverse_changes(changes), {"revision": "r0"})
             self.assertFalse((state / "pending.json").exists())
             self.assertFalse(tx.is_link(skill_dir))
             self.assertTrue(skill_dir.is_dir())

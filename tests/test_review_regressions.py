@@ -113,17 +113,19 @@ class SharedFiles(ClaimsCase):
         self.apply()
         self.assertTrue(self.notes())
 
-    def test_unchanged_reinstall_keeps_the_last_useful_undo(self):
+    def test_unchanged_reinstall_keeps_previous_revision(self):
         settings, instruction = self.host / "settings.json", self.host / "AGENTS.md"
         self.routes = [{"id": "r", "provider": "codex", "t3_settings": str(settings),
                         "instruction": str(instruction)}]
         self.write_json(settings, {"defaultRuntimeMode": "auto", "requireConnectDeviceApproval": True})
         self.apply()
-        undo = self.installation["previous"]["changes"]
-        self.assertIn(str(instruction), undo)
+        self.assertIsNone(self.installation["previous_revision"])
+        self.assertNotIn("previous", self.installation)
+        self.installation["previous_revision"] = "0" * 40
         self.assertEqual(self.apply(), {})
         self.assertNotIn(str(settings), self.owned())
-        self.assertEqual(self.installation["previous"]["changes"], undo)
+        self.assertEqual(self.installation["previous_revision"], "0" * 40)
+        self.assertNotIn("previous", self.installation)
 
 
 class RecheckFindings(ClaimsCase):
@@ -149,20 +151,6 @@ class RecheckFindings(ClaimsCase):
         self.select("initial")
         self.apply()
         self.assertNotIn("defaultModelSelection", self.read_json(self.path))
-
-    def test_restore_ignores_a_file_the_last_install_did_not_change(self):
-        instruction = self.host / "AGENTS.md"
-        self.select("initial")
-        self.apply()
-        live = self.read_json(self.path)
-        live["defaultModelSelection"]["model"] = "mine"
-        self.write_json(self.path, live)
-        self.route["instruction"] = str(instruction)
-        self.apply()
-        self.write_json(self.path, {**self.read_json(self.path), "theme": "light"})
-        tx.restore(self.fixture.state, self.installation)
-        self.assertFalse(instruction.exists())
-        self.assertEqual(self.read_json(self.path)["theme"], "light")
 
     def test_an_active_path_the_harness_did_not_create_is_refused(self):
         active = self.fixture.state / "active"
