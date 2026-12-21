@@ -604,6 +604,7 @@ class ProviderBindingsTest(unittest.TestCase):
 
     def test_shared_claude_instruction_with_t3_append_system_prompt_file_is_refused(self) -> None:
         claude_md = self.host / "claude" / "CLAUDE.md"
+        claude_settings = claude_md.parent / "settings.json"
         t3_settings = self.host / "t3" / "settings.json"
         t3_settings.parent.mkdir(parents=True)
         t3_settings.write_text("{}")
@@ -613,11 +614,33 @@ class ProviderBindingsTest(unittest.TestCase):
         ):
             with self.subTest(launch_args=launch_args), self.assertRaisesRegex(BindingError, "claude-t3.md"):
                 self.mutations(
-                    {"id": "claude-native", "provider": "claude", "instruction": str(claude_md)},
+                    {"id": "claude-native", "provider": "claude", "instruction": str(claude_md),
+                     "settings": str(claude_settings)},
                     {"id": "claude-t3", "provider": "claude", "instruction": str(claude_md), "t3_delegation": True},
                     {"id": "t3-defaults", "provider": "claude", "t3_settings": str(t3_settings),
                      "t3_provider_bindings": {"claudeAgent": {"launchArgs": launch_args}}},
                 )
+
+        # User-managed / live launchArgs in T3 settings pointing at native CLAUDE.md are also refused.
+        live_args = shlex.join(["--append-system-prompt-file", str(claude_md)])
+        t3_settings.write_text(json.dumps({
+            "providerInstances": {"claudeAgent": {"driver": "claudeAgent", "config": {"launchArgs": live_args}}}
+        }))
+        with self.assertRaisesRegex(BindingError, "claude-t3.md"):
+            self.mutations(
+                {"id": "claude-native", "provider": "claude", "instruction": str(claude_md),
+                 "settings": str(claude_settings)},
+                {"id": "t3-defaults", "provider": "claude", "t3_settings": str(t3_settings)},
+            )
+        t3_file = self.state / "instructions" / "claude-t3.md"
+        with self.assertRaisesRegex(BindingError, "claude-t3.md"):
+            self.mutations(
+                {"id": "claude-native", "provider": "claude", "instruction": str(claude_md),
+                 "settings": str(claude_settings)},
+                {"id": "t3-defaults", "provider": "claude", "t3_settings": str(t3_settings),
+                 "t3_provider_bindings": {"claudeAgent": {
+                     "launchArgs": shlex.join(["--append-system-prompt-file", str(t3_file)])}}},
+            )
 
     def test_git_guard_preserves_user_git_config_and_restores_it(self) -> None:
         planned, config = self.git_guard("config")

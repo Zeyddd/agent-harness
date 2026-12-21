@@ -8,7 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from adapters import test_bindings
-from adapters.bindings import Mutation, plan
+from adapters.bindings import BEGIN, Mutation, plan
 from adapters.settings import BindingError
 from scripts import transactions as tx
 
@@ -421,11 +421,13 @@ class InstructionBlockRules(ClaimsCase):
     def test_claude_native_writes_rules_file_and_leaves_claude_md_alone(self):
         spaced_state = self.host / "Application Support" / "agent-harness"
         claude_md = self.host / "CLAUDE.md"
+        claude_settings = self.host / "settings.json"
         claude_md.write_text("Personal note.\n", newline="\n")
         rules_file = self.host / "rules" / "agent-harness.md"
         from adapters.bindings import plan
 
-        routes = [{"id": "claude", "provider": "claude", "instruction": str(claude_md)}]
+        routes = [{"id": "claude", "provider": "claude", "instruction": str(claude_md),
+                   "settings": str(claude_settings)}]
         mutations = plan(self.fixture.revision, {"routes": routes}, spaced_state, {}, live_root=self.fixture.live)
         by_path = {item.path: item for item in mutations}
         self.assertNotIn(claude_md, by_path)
@@ -443,14 +445,81 @@ class InstructionBlockRules(ClaimsCase):
 
     def test_claude_native_refuses_unowned_existing_rules_file(self):
         claude_md = self.host / "CLAUDE.md"
+        claude_settings = self.host / "settings.json"
         rules_file = self.host / "rules" / "agent-harness.md"
         rules_file.parent.mkdir(parents=True, exist_ok=True)
         rules_file.write_text("User rules.\n", newline="\n")
         from adapters.bindings import plan
 
-        routes = [{"id": "claude", "provider": "claude", "instruction": str(claude_md)}]
+        routes = [{"id": "claude", "provider": "claude", "instruction": str(claude_md),
+                   "settings": str(claude_settings)}]
         with self.assertRaisesRegex(BindingError, "did not create it"):
             plan(self.fixture.revision, {"routes": routes}, self.fixture.state, {}, live_root=self.fixture.live)
+
+    def test_claude_dotfiles_and_linked_layouts_keep_marked_block(self):
+        from adapters.bindings import plan
+
+        claude_home = self.host / "claude-home"
+        dotfiles = self.host / "dotfiles"
+        claude_home.mkdir()
+        dotfiles.mkdir()
+        claude_settings = claude_home / "settings.json"
+        claude_settings.write_text("{}\n", newline="\n")
+        backing = dotfiles / "CLAUDE.md"
+        backing.write_text("Dotfiles intro.\n", newline="\n")
+        linked = claude_home / "CLAUDE.md"
+        try:
+            linked.symlink_to(backing)
+        except OSError as error:
+            self.skipTest(f"OS does not permit symlinks: {error}")
+
+        # Binding names the dotfiles backing file (outside claude home): keeps marked block, nothing written to dotfiles/rules.
+        routes = [{"id": "claude", "provider": "claude", "instruction": str(backing),
+                   "settings": str(claude_settings)}]
+        by_path = {item.path: item for item in plan(
+            self.fixture.revision, {"routes": routes}, self.fixture.state, {}, live_root=self.fixture.live)}
+        self.assertIn(backing, by_path)
+        self.assertNotIn(dotfiles / "rules" / "agent-harness.md", by_path)
+        self.assertNotIn(claude_home / "rules" / "agent-harness.md", by_path)
+        self.assertIn("Shared engineering guidance.", by_path[backing].content.decode("utf-8"))
+        self.assertIn(BEGIN, by_path[backing].content.decode("utf-8"))
+
+        # Binding names the symlinked CLAUDE.md directly: still does not fall into the rules-file branch.
+        with self.assertRaisesRegex(BindingError, "backing file for symlink"):
+            plan(self.fixture.revision,
+                 {"routes": [{"id": "claude", "provider": "claude", "instruction": str(linked),
+                              "settings": str(claude_settings)}]},
+                 self.fixture.state, {}, live_root=self.fixture.live)
+
+        # Plain CLAUDE.md with a linked rules/ folder also keeps the marked block.
+        linked.unlink()
+        linked.write_text("Plain intro.\n", newline="\n")
+        dotfiles_rules = dotfiles / "claude-rules"
+        dotfiles_rules.mkdir()
+        rules_link = claude_home / "rules"
+        try:
+            rules_link.symlink_to(dotfiles_rules, target_is_directory=True)
+        except OSError as error:
+            self.skipTest(f"OS does not permit directory symlinks: {error}")
+        linked_rules_routes = [{"id": "claude", "provider": "claude", "instruction": str(linked),
+                                "settings": str(claude_settings)}]
+        by_path = {item.path: item for item in plan(
+            self.fixture.revision, {"routes": linked_rules_routes}, self.fixture.state, {},
+            live_root=self.fixture.live)}
+        self.assertIn(linked, by_path)
+        self.assertNotIn(rules_link / "agent-harness.md", by_path)
+        self.assertIn(BEGIN, by_path[linked].content.decode("utf-8"))
+
+    def test_claude_without_settings_keeps_marked_block(self):
+        from adapters.bindings import plan
+
+        claude_md = self.host / "CLAUDE.md"
+        routes = [{"id": "claude", "provider": "claude", "instruction": str(claude_md)}]
+        by_path = {item.path: item for item in plan(
+            self.fixture.revision, {"routes": routes}, self.fixture.state, {}, live_root=self.fixture.live)}
+        self.assertIn(claude_md, by_path)
+        self.assertNotIn(self.host / "rules" / "agent-harness.md", by_path)
+        self.assertIn(BEGIN, by_path[claude_md].content.decode("utf-8"))
 
     def test_claude_dedicated_t3_instruction_stays_inline(self):
         t3_file = self.fixture.state / "instructions" / "claude-t3.md"
@@ -465,39 +534,6 @@ class InstructionBlockRules(ClaimsCase):
         text = by_path[t3_file].content.decode("utf-8")
         self.assertIn("## Working in T3", text)
         self.assertNotIn("@", text)
-
-    def test_antigravity_writes_global_rules_file_and_leaves_agents_md_alone(self):
-        from adapters.bindings import plan
-
-        for t3 in (False, True):
-            with self.subTest(t3=t3):
-                profile = self.host / ("agy-t3" if t3 else "gemini")
-                agents_md = profile / "AGENTS.md"
-                agents_md.parent.mkdir(parents=True, exist_ok=True)
-                agents_md.write_text("Personal Antigravity note.\n", newline="\n")
-                rules_file = profile / "config" / "rules" / "agent-harness.md"
-                route = {"id": "agy-t3" if t3 else "agy", "provider": "antigravity",
-                         "instruction": str(agents_md), **({"t3_delegation": True} if t3 else {})}
-                by_path = {item.path: item for item in plan(
-                    self.fixture.revision, {"routes": [route]}, self.fixture.state, {}, live_root=self.fixture.live)}
-                self.assertNotIn(agents_md, by_path)
-                self.assertEqual(agents_md.read_text(encoding="utf-8"), "Personal Antigravity note.\n")
-                content = by_path[rules_file].content.decode("utf-8")
-                self.assertTrue(content.startswith('---\ntrigger: always_on\n'))
-                self.assertIn("Shared engineering guidance.", content)
-                if t3:
-                    self.assertIn("## Working in T3", content)
-
-    def test_antigravity_refuses_unowned_existing_rules_file(self):
-        from adapters.bindings import plan
-
-        agents_md = self.host / "gemini" / "AGENTS.md"
-        rules_file = self.host / "gemini" / "config" / "rules" / "agent-harness.md"
-        rules_file.parent.mkdir(parents=True, exist_ok=True)
-        rules_file.write_text("User rule.\n", newline="\n")
-        route = {"id": "agy", "provider": "antigravity", "instruction": str(agents_md)}
-        with self.assertRaisesRegex(BindingError, "did not create it"):
-            plan(self.fixture.revision, {"routes": [route]}, self.fixture.state, {}, live_root=self.fixture.live)
 
 
 class CodexConfigRules(ClaimsCase):

@@ -61,9 +61,9 @@ After a break, `/recall` rebuilds where things stand. Not sure which skill fits?
 
 | Tool | What the harness installs | Limits |
 | --- | --- | --- |
-| Claude Code | Policy in `~/.claude/rules/agent-harness.md` (nothing written to `CLAUDE.md`), skills, a context hook and command guard in `settings.json`, doc servers via a local plugin, an `Explore` helper on Sonnet. With the push guard: deny rules. | The deny rules see only the command line, not a GraphQL body. |
+| Claude Code | Policy in `~/.claude/rules/agent-harness.md` in the plain layout (nothing written to `CLAUDE.md`; linked layouts keep a marked block in the instruction file), skills, a context hook and command guard in `settings.json`, doc servers via a local plugin, an `Explore` helper on Sonnet. With the push guard: deny rules. | The deny rules see only the command line, not a GraphQL body. |
 | Codex | Policy in `~/.codex/AGENTS.md`, skills in `~/.agents/skills`, a context hook, doc servers, a filter for secret-like environment variables. With the push guard: command rules. | Codex rules match literal command words in order, so they cover fewer spellings and have no rule for `gh api`. |
-| Antigravity CLI | Policy in `~/.gemini/config/rules/agent-harness.md` (nothing written to `AGENTS.md`), skills in `~/.gemini/config/skills`, doc servers in `mcp_config.json`. With the push guard: the command guard hook in `hooks.json`. | No deny rules. The command guard is its only push and merge block. |
+| Antigravity CLI | Policy in `~/.gemini/AGENTS.md`, skills in `~/.gemini/config/skills`, doc servers in `mcp_config.json`. With the push guard: the command guard hook in `hooks.json`. | No deny rules. The command guard is its only push and merge block. |
 | T3 Code | T3 settings (Auto as the default mode, approval for new devices) and the model new chats start with. Skills and policy come through each provider. | T3 rewrites some provider settings, so guards live in each provider's own files. Pair T3 with that provider's setup. |
 
 The command guard refuses destructive deletes, `git reset --hard`, `curl | sh`, force pushes, pushes to `main`, `master`, `dev`, `develop`, `prod` and `production`, and forge merges. It reads the command line, so it cannot see commands built at run time. Details: [OPERATING.md](OPERATING.md#guard-pushes-and-merges) and [adapters/README.md](adapters/README.md).
@@ -74,9 +74,8 @@ The command guard refuses destructive deletes, `git reset --hard`, `curl | sh`, 
 
 | Where | What | Applies when |
 | --- | --- | --- |
-| Claude `~/.claude/rules/agent-harness.md` | Harness-owned rule file (leaves `CLAUDE.md` untouched) | Always |
-| Antigravity `~/.gemini/config/rules/agent-harness.md` | Harness-owned rule file with `trigger: always_on` (leaves `AGENTS.md` untouched; same under a T3 profile) | Always |
-| Codex `~/.codex/AGENTS.md` | A block between `BEGIN` and `END agent-harness` markers | Always |
+| Claude `~/.claude/rules/agent-harness.md` | Harness-owned rule file in the plain layout (leaves `CLAUDE.md` untouched; linked layouts keep a marked block) | Always |
+| Codex `~/.codex/AGENTS.md`, Antigravity `~/.gemini/AGENTS.md` | A block between `BEGIN` and `END agent-harness` markers | Always |
 | Skills folders (`~/.claude/skills`, `~/.agents/skills`, `~/.gemini/config/skills`) | Links to the skills (directory junctions on Windows) | Always |
 | Claude `settings.json`, Codex `config.toml` | A hook that re-shows your `DECISIONS.md` after context compaction; Claude's command guard hook | Always, unless `hooks: false` |
 | Claude `settings.json`, Codex `rules/agent-harness.rules` | Deny rules for pushes and merges | Push guard on |
@@ -97,7 +96,7 @@ python3 scripts/harness.py restore          # preview
 python3 scripts/harness.py restore --apply
 ```
 
-`restore` rolls back the most recent install only ([scripts/transactions.py](scripts/transactions.py)). To remove everything: run `restore --apply`, then read `installation.json` in the state folder before deleting it. Remove every remaining harness-owned file it lists — including `~/.claude/rules/agent-harness.md`, `~/.claude/agents/Explore.md`, `~/.gemini/config/rules/agent-harness.md` (and any T3 Antigravity `<profile>/config/rules/agent-harness.md` and `<profile>/config/plugins/agent-harness/` files), `~/.codex/rules/agent-harness.rules`, and the harness-installed skills from each tool's skills folder (links on macOS and Linux; on Windows they are copied folders, so check each against `installation.json` first). Delete the marked blocks from each remaining shared instructions file (such as `~/.codex/AGENTS.md` and dedicated T3 instruction files) and the git config, and remove the harness entries from each tool's settings (`settings.json`, `hooks.json`, `mcp_config.json`, `config.toml`). Delete the harness state folder last (`~/Library/Application Support/agent-harness` on macOS, `~/.local/state/agent-harness` on Linux, `%LOCALAPPDATA%\agent-harness` on Windows).
+`restore` rolls back the most recent install only ([scripts/transactions.py](scripts/transactions.py)). To remove everything: run `restore --apply`, then read `installation.json` in the state folder before deleting it. Remove every remaining harness-owned file it lists — including `~/.claude/rules/agent-harness.md` (when used), `~/.claude/agents/Explore.md`, any T3 Antigravity `<profile>/config/plugins/agent-harness/` files, `~/.codex/rules/agent-harness.rules`, and the harness-installed skills from each tool's skills folder (links on macOS and Linux; on Windows they are copied folders, so check each against `installation.json` first). Delete the marked blocks from each remaining shared instructions file (such as `~/.codex/AGENTS.md`, `~/.gemini/AGENTS.md`, linked Claude instruction files, and dedicated T3 instruction files) and the git config, and remove the harness entries from each tool's settings (`settings.json`, `hooks.json`, `mcp_config.json`, `config.toml`). Delete the harness state folder last (`~/Library/Application Support/agent-harness` on macOS, `~/.local/state/agent-harness` on Linux, `%LOCALAPPDATA%\agent-harness` on Windows).
 
 ## Make it yours
 

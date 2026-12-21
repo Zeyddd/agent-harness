@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
-from adapters.bindings import _same_lines  # noqa: E402
+from adapters.bindings import BEGIN, _same_lines  # noqa: E402
 from adapters.settings import BindingError, split_block  # noqa: E402
 from harness import default_state  # noqa: E402
 from transactions import Conflict, snapshot  # noqa: E402
@@ -126,6 +126,15 @@ def check_claims(path: Path, record: dict) -> tuple[list[str], list[str]]:
                 problems.append(f"required {start!r} block is {'missing' if live is None else 'edited'}; {FIX}")
             else:
                 yours.append(f"{start!r} block {'removed' if live is None else 'edited'}")
+        for start in claims.get("retired", []):
+            try:
+                _, live, _ = split_block(text, start, start.replace("BEGIN", "END", 1))
+            except BindingError:
+                problems.append(f"old {start!r} block is malformed or duplicated")
+                continue
+            if live is not None:
+                label = "old harness policy block" if start == BEGIN else f"old harness {start!r} block"
+                yours.append(f"{label} kept because it was edited; delete it by hand if you no longer want it")
     return problems, yours
 
 

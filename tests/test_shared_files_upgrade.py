@@ -159,26 +159,24 @@ class SharedFilesUpgradeCLI(unittest.TestCase):
         upgrade = self.run_cli(HARNESS, "--state-dir", str(self.state), "install", "--checkout", str(ROOT), "--apply")
         self.assertEqual(upgrade.returncode, 0, upgrade.stderr + upgrade.stdout)
 
-        # Policies live in owned rules files; old blocks retired cleanly, user notes preserved.
+        # Native Claude policy moves to its owned rules file; Antigravity keeps marked blocks in AGENTS.md.
         self.assertEqual(self.claude_md.read_text(encoding="utf-8"), "User Claude intro.\n")
-        self.assertEqual(self.agy_agents.read_text(encoding="utf-8"), "User Antigravity note.\n")
-        self.assertEqual(self.t3_agy_agents.read_text(encoding="utf-8"), "User T3 Antigravity note.\n")
+        self.assertIn(BEGIN, self.agy_agents.read_text(encoding="utf-8"))
+        self.assertIn("User Antigravity note.\n", self.agy_agents.read_text(encoding="utf-8"))
+        self.assertIn(BEGIN, self.t3_agy_agents.read_text(encoding="utf-8"))
+        self.assertIn("User T3 Antigravity note.\n", self.t3_agy_agents.read_text(encoding="utf-8"))
+        self.assertIn("## Working in T3", self.t3_agy_agents.read_text(encoding="utf-8"))
 
         claude_rules = self.claude / "rules" / "agent-harness.md"
-        agy_rules = self.gemini / "config" / "rules" / "agent-harness.md"
-        t3_agy_rules = self.t3_profile / "config" / "rules" / "agent-harness.md"
         self.assertIn("## Installed engineering guidance", claude_rules.read_text(encoding="utf-8"))
-        for rule_file, expect_t3 in ((agy_rules, False), (t3_agy_rules, True)):
-            text = rule_file.read_text(encoding="utf-8")
-            self.assertTrue(text.startswith("---\ntrigger: always_on\n"))
-            self.assertIn("## Installed engineering guidance", text)
-            self.assertEqual("## Working in T3" in text, expect_t3)
+        self.assertFalse((self.gemini / "config" / "rules" / "agent-harness.md").exists())
+        self.assertFalse((self.t3_profile / "config" / "rules" / "agent-harness.md").exists())
 
         installed = json.loads((self.state / "installation.json").read_text(encoding="utf-8"))
-        for old_shared in (self.claude_md, self.agy_agents, self.t3_agy_agents):
-            self.assertNotIn(str(old_shared), installed["owned"])
-        for owned_rule in (claude_rules, agy_rules, t3_agy_rules):
-            self.assertIn(str(owned_rule), installed["owned"])
+        self.assertNotIn(str(self.claude_md), installed["owned"])
+        self.assertIn(str(claude_rules), installed["owned"])
+        self.assertIn(str(self.agy_agents), installed["owned"])
+        self.assertIn(str(self.t3_agy_agents), installed["owned"])
 
         # Claude hooks stay in settings.json; marketplace user field preserved.
         settings = json.loads(self.claude_settings.read_text(encoding="utf-8"))
@@ -239,22 +237,86 @@ class SharedFilesUpgradeCLI(unittest.TestCase):
         self.assertIn("a hook you added", upgrade.stderr + upgrade.stdout)
         self.assertFalse((self.gemini / "config" / "plugins" / "agent-harness").exists())
 
-    def test_upgrade_refuses_unowned_claude_and_antigravity_rules_files(self) -> None:
+    def test_upgrade_refuses_unowned_claude_rules_file(self) -> None:
         self.install_base()
-        for rules_file in (
-            self.claude / "rules" / "agent-harness.md",
-            self.gemini / "config" / "rules" / "agent-harness.md",
-        ):
-            with self.subTest(rules_file=rules_file):
-                rules_file.parent.mkdir(parents=True, exist_ok=True)
-                rules_file.write_text("User owned rule.\n", encoding="utf-8")
-                result = self.run_cli(
-                    HARNESS, "--state-dir", str(self.state), "install", "--checkout", str(ROOT), "--apply"
-                )
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("did not create it", result.stderr + result.stdout)
-                self.assertEqual(rules_file.read_text(encoding="utf-8"), "User owned rule.\n")
-                rules_file.unlink()
+        rules_file = self.claude / "rules" / "agent-harness.md"
+        rules_file.parent.mkdir(parents=True, exist_ok=True)
+        rules_file.write_text("User owned rule.\n", encoding="utf-8")
+        result = self.run_cli(
+            HARNESS, "--state-dir", str(self.state), "install", "--checkout", str(ROOT), "--apply"
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("did not create it", result.stderr + result.stdout)
+        self.assertEqual(rules_file.read_text(encoding="utf-8"), "User owned rule.\n")
+
+    def test_upgrade_keeps_and_reports_edited_old_claude_policy_block(self) -> None:
+        self.install_base()
+        original = self.claude_md.read_text(encoding="utf-8")
+        edited = original.replace("## Installed engineering guidance", "## My edited guidance")
+        self.assertNotEqual(edited, original)
+        self.claude_md.write_text(edited, encoding="utf-8")
+
+        upgrade = self.run_cli(HARNESS, "--state-dir", str(self.state), "install", "--checkout", str(ROOT), "--apply")
+        self.assertEqual(upgrade.returncode, 0, upgrade.stderr + upgrade.stdout)
+        self.assertEqual(self.claude_md.read_text(encoding="utf-8"), edited)
+        self.assertIn("## Installed engineering guidance",
+                      (self.claude / "rules" / "agent-harness.md").read_text(encoding="utf-8"))
+        plan_output = json.loads(upgrade.stdout.split("\n{", 1)[0])
+        self.assertTrue(
+            any(str(self.claude_md) in note and "kept because it was edited" in note and "by hand" in note
+                for note in plan_output["notes"]),
+            plan_output["notes"],
+        )
+
+        verify = self.run_cli(VERIFY, "--state", str(self.state))
+        self.assertEqual(verify.returncode, 0, verify.stderr + verify.stdout)
+        self.assertIn(str(self.claude_md), verify.stdout)
+        self.assertIn("kept because it was edited", verify.stdout)
+        self.assertIn("by hand", verify.stdout)
+
+        # Reinstall keeps reporting until the user deletes the old block.
+        reinstall = self.run_cli(HARNESS, "--state-dir", str(self.state), "install", "--checkout", str(ROOT))
+        self.assertEqual(reinstall.returncode, 0, reinstall.stderr + reinstall.stdout)
+        reinstall_plan = json.loads(reinstall.stdout)
+        self.assertTrue(any(str(self.claude_md) in note for note in reinstall_plan["notes"]), reinstall_plan["notes"])
+
+        # Removing the old block clears verify and drops the ownership record on the next install.
+        self.claude_md.write_text("User Claude intro.\n", encoding="utf-8")
+        verify_clean = self.run_cli(VERIFY, "--state", str(self.state))
+        self.assertEqual(verify_clean.returncode, 0, verify_clean.stderr + verify_clean.stdout)
+        self.assertNotIn("kept because it was edited", verify_clean.stdout)
+        after_delete = self.run_cli(
+            HARNESS, "--state-dir", str(self.state), "install", "--checkout", str(ROOT), "--apply"
+        )
+        self.assertEqual(after_delete.returncode, 0, after_delete.stderr + after_delete.stdout)
+        installed = json.loads((self.state / "installation.json").read_text(encoding="utf-8"))
+        self.assertNotIn(str(self.claude_md), installed["owned"])
+
+    def test_upgrade_refuses_live_user_managed_t3_claude_launch_args_pointing_at_native_claude_md(self) -> None:
+        t3_settings = self.home / "t3-settings.json"
+        t3_settings.write_text("{}\n", encoding="utf-8")
+        self.bindings["routes"].append({
+            "id": "t3-defaults",
+            "provider": "claude",
+            "t3_settings": str(t3_settings),
+            "t3_provider_bindings": {
+                "claudeAgent": {
+                    "launchArgs": shlex.join(["--append-system-prompt-file", str(self.state / "instructions" / "claude-t3.md")])
+                }
+            },
+        })
+        (self.state / "bindings.json").write_text(json.dumps(self.bindings, indent=2) + "\n", encoding="utf-8")
+        self.install_base()
+        live = json.loads(t3_settings.read_text(encoding="utf-8"))
+        live["providerInstances"]["claudeAgent"]["config"]["launchArgs"] = shlex.join(
+            ["--append-system-prompt-file", str(self.claude_md)]
+        )
+        t3_settings.write_text(json.dumps(live, indent=2) + "\n", encoding="utf-8")
+        before = self.claude_md.read_text(encoding="utf-8")
+        upgrade = self.run_cli(HARNESS, "--state-dir", str(self.state), "install", "--checkout", str(ROOT), "--apply")
+        self.assertNotEqual(upgrade.returncode, 0)
+        self.assertIn("claude-t3.md", upgrade.stderr + upgrade.stdout)
+        self.assertEqual(self.claude_md.read_text(encoding="utf-8"), before)
 
     def test_shared_native_and_t3_claude_instruction_with_append_flag_is_refused(self) -> None:
         t3_settings = self.home / "t3-settings.json"

@@ -541,6 +541,7 @@ class _TextClaims:
         self.newline = "\r\n" if "\r\n" in self.live else "\n"
         self.prior: dict[str, str] = dict(prior.get("blocks", {}))
         self.released = set(prior.get("released", []))
+        self.retired = set(prior.get("retired", []))
         self.blocks: dict[str, str] = {}
         self.required: set[str] = set()
         self.wanted: set[str] = set()
@@ -566,6 +567,7 @@ class _TextClaims:
         """A required block is written back whenever it is missing or edited. Lines a program or the user put inside it
         move below it unchanged and in order, so removing the block later keeps them."""
         self.wanted.add(start)
+        self.retired.discard(start)
         mark = f"block:{start}"
         body = None if lines is None else "".join(line + self.newline for line in lines)
         head, live_body, tail = split_block(self.text, start, end)
@@ -624,10 +626,33 @@ class _TextClaims:
                 head, live_body, tail = split_block(self.text, start, start.replace("BEGIN", "END", 1))
                 if _same_lines(live_body, body):
                     self.text = self._joined(head, tail)
-        released = sorted(self.released) if self.wanted else []
+                    self.retired.discard(start)
+                elif live_body is not None:
+                    self.retired.add(start)
+                    self.released.add(f"block:{start}")
+                else:
+                    self.retired.discard(start)
+        for start in sorted(self.retired):
+            if start in self.wanted:
+                self.retired.discard(start)
+                continue
+            _, live_body, _ = split_block(self.text, start, start.replace("BEGIN", "END", 1))
+            if live_body is not None:
+                label = "old harness policy block" if start == BEGIN else f"old harness {start!r} block"
+                self.notes.append(
+                    f"{self.path}: the {label} was kept because it was edited; "
+                    "delete it by hand if you no longer want it"
+                )
+            else:
+                self.retired.discard(start)
+                if not self.wanted:
+                    self.released.discard(f"block:{start}")
+        released = sorted(self.released) if self.wanted or self.retired else []
         claims = {"values": {}, "items": {}, "blocks": self.blocks, "released": released}
         if self.required:
             claims["required"] = sorted(self.required)
+        if self.retired:
+            claims["retired"] = sorted(self.retired)
         for body in self.prior.values():
             if self.path.suffix == ".toml" and not _parses(body):
                 raise BindingError(f"a recorded agent-harness block in {self.path} is not plain TOML settings, "
@@ -863,6 +888,24 @@ def _append_prompt_files(launch_args: str) -> list[str]:
     return found
 
 
+def _check_claude_append_args(
+    instance: str, driver: Any, launch_args: Any, *,
+    state: Path | None, rules_targets: dict[Path, Path],
+) -> None:
+    if driver != "claudeAgent" or not isinstance(launch_args, str) or not rules_targets:
+        return
+    for target_arg in _append_prompt_files(launch_args):
+        target_path = Path(os.path.normpath(target_arg)) if Path(target_arg).is_absolute() else None
+        if target_path is not None and target_path in rules_targets:
+            suggested = (state / "instructions" / "claude-t3.md") if state else Path("instructions/claude-t3.md")
+            raise BindingError(
+                f"T3 provider instance {instance} passes --append-system-prompt-file {target_path}, "
+                f"which native Claude now leaves untouched in favor of {rules_targets[target_path]}. "
+                f"Point the T3 Claude route's instruction and launchArgs at a dedicated file "
+                f"(for example {suggested}), then install again"
+            )
+
+
 def _t3_settings(
     route: dict[str, Any], previous: dict[str, dict[str, Any]],
     instructions: dict[Path, str], t3_instructions: dict[Path, list[str]],
@@ -920,17 +963,7 @@ def _t3_settings(
                     raise BindingError(f"T3 driver {driver} does not support launchArgs")
                 if not isinstance(value, str) or "\x00" in value:
                     raise BindingError("T3 launch arguments must use the observed native string format")
-                if driver == "claudeAgent" and rules_targets:
-                    for target_arg in _append_prompt_files(value):
-                        target_path = Path(os.path.normpath(target_arg)) if Path(target_arg).is_absolute() else None
-                        if target_path is not None and target_path in rules_targets:
-                            suggested = (state / "instructions" / "claude-t3.md") if state else Path("instructions/claude-t3.md")
-                            raise BindingError(
-                                f"T3 provider instance {instance} passes --append-system-prompt-file {target_path}, "
-                                f"which native Claude now leaves untouched in favor of {rules_targets[target_path]}. "
-                                f"Point the T3 Claude route's instruction and launchArgs at a dedicated file "
-                                f"(for example {suggested}), then install again"
-                            )
+                _check_claude_append_args(instance, driver, value, state=state, rules_targets=rules_targets or {})
                 arguments = value
                 continue
             if field not in {"binaryPath", "homePath", "shadowHomePath"}:
@@ -939,6 +972,17 @@ def _t3_settings(
             editor.value(("providerInstances", instance, "config", field), str(target))
         if arguments is not None:
             editor.value(("providerInstances", instance, "config", "launchArgs"), arguments)
+    if rules_targets:
+        instances = editor.get(("providerInstances",))
+        if isinstance(instances, dict):
+            for instance, entry in instances.items():
+                if not isinstance(entry, dict):
+                    continue
+                driver = entry.get("driver", instance if instance == "claudeAgent" else None)
+                config = entry.get("config")
+                if isinstance(config, dict):
+                    _check_claude_append_args(instance, driver, config.get("launchArgs"),
+                                              state=state, rules_targets=rules_targets)
     return [replace(editor.finish(route_id), routes=tuple(dict.fromkeys(consumers)))]
 
 
@@ -980,17 +1024,21 @@ def _git_guard(guard: dict[str, Any], state: Path, previous: dict[str, dict[str,
     return [*files, replace(shared, routes=routes)]
 
 
-ANTIGRAVITY_RULE_FRONTMATTER = '---\ntrigger: always_on\ndescription: "Engineering harness policy"\n---\n\n'
-
-
-def _rules_file(providers: set[str], path: Path, *, dedicated: bool) -> tuple[Path, str] | None:
-    """Return (owned rules path, frontmatter prefix) when a provider loads global rules files directly."""
-    if providers == {"claude"} and not dedicated:
-        return path.parent / "rules" / "agent-harness.md", ""
-    if providers == {"antigravity"} and path.name in ("AGENTS.md", "GEMINI.md"):
-        base = path.parent if path.parent.name == "config" else path.parent / "config"
-        return base / "rules" / "agent-harness.md", ANTIGRAVITY_RULE_FRONTMATTER
-    return None
+def _claude_rules_file(routes: list[dict[str, Any]], path: Path, *, dedicated: bool) -> Path | None:
+    """Use <claude home>/rules/agent-harness.md only for plain single-home Claude layouts."""
+    if dedicated or {route["provider"] for route in routes} != {"claude"}:
+        return None
+    homes = {
+        _absolute(route["settings"], f"{route['id']} settings").parent
+        for route in routes
+        if "settings" in route
+    }
+    if len(homes) != 1:
+        return None
+    home = next(iter(homes))
+    if path.parent != home or _is_link(path) or _is_link(home / "rules"):
+        return None
+    return home / "rules" / "agent-harness.md"
 
 
 def plan(
@@ -1031,11 +1079,11 @@ def plan(
         if "instruction" in route and route_kind(route) == "t3":
             instruction_path = _absolute(route["instruction"], "T3 provider instruction path")
             t3_instructions.setdefault(instruction_path, []).append(route["id"])
-    instruction_providers: dict[Path, set[str]] = {}
+    instruction_routes: dict[Path, list[dict[str, Any]]] = {}
     for route in routes:
         if "instruction" in route:
             inst_path = _absolute(route["instruction"], f"{route['id']} instruction file")
-            instruction_providers.setdefault(inst_path, set()).add(route["provider"])
+            instruction_routes.setdefault(inst_path, []).append(route)
             if route_kind(route) != "t3" or route["provider"] == "antigravity":
                 full_policy_paths.add(inst_path)
     policy = (revision / "policy" / "personal-policy.md").read_text(encoding="utf-8")
@@ -1055,10 +1103,9 @@ def plan(
                     body = T3_POLICY.rstrip()
                 else:
                     body = _policy(policy, live, state, binding_config, t3=path in t3_instructions)
-                owned_rule = _rules_file(instruction_providers[path], path, dedicated=dedicated)
-                if owned_rule is not None:
-                    rules_path, frontmatter = owned_rule
-                    rules_files[path] = _owned_file(rules_path, (route["id"],), frontmatter + body + "\n",
+                rules_path = _claude_rules_file(instruction_routes[path], path, dedicated=dedicated)
+                if rules_path is not None:
+                    rules_files[path] = _owned_file(rules_path, (route["id"],), body + "\n",
                                                     previous, mode=0o644)
                     rules_targets[path] = rules_path
                 else:
