@@ -33,11 +33,9 @@ In `installation.json`, a shared file's entry under `owned` is:
 - Keys of `values` and `items` are `json.dumps(list_of_path_keys)`.
 - `blocks` maps the `BEGIN` marker line to the exact body text between the markers.
 - `released` lists claims the user took over (see below): values by their key as above, single array items as `item:<path key>:<json.dumps(item, sort_keys=True)>`, blocks as `block:<BEGIN marker>`.
-- `created` records whether the shared file was missing before the first install (`true` or `false`) so `uninstall` deletes it only when proven harness-created and empty.
-- `containers` maps each JSON container path created by the harness to its original type (`"object"` or `"array"`) so `uninstall` prunes only unchanged empty containers of the original type.
-- `required_origins` records whether a `required` value or block was absent before first claim (`{"added": true}`) or replaced a pre-existing value (`{"prior": ...}`) so `uninstall` removes only what the harness added and restores pre-existing values.
-- `preexisting_items` and `added_enforced` record which `enforced` array items already existed before the harness claimed them versus which the harness inserted, so `uninstall` (and upgrades that drop an enforced item) never delete pre-existing user rules.
-- Older install records that lack `created`, `containers`, `required_origins`, `preexisting_items`, or `added_enforced` are handled conservatively on `uninstall`: uncertain empty files, containers, and enforced entries are kept and listed.
+- `created` records whether the shared file was missing before first install so `uninstall` deletes it only when harness-created and empty.
+- `containers` maps each JSON container path the harness created to `"object"` or `"array"` so `uninstall` prunes only unchanged empty ones.
+- `origins` records the pre-install origin of each `required` value/block (`"added"` or `{"prior": ...}`) and `enforced` array item (`"added"` or `"user"`), keyed like `released`. Records lacking these fields are kept and listed by path on `uninstall`.
 - Claims hold no `before` or `current` snapshots. Whole-file snapshots of shared files exist only temporarily in `pending.json` while an install or its recovery runs. `installation.json` records only `previous_revision` (the commit ID of the previous installed revision) so `restore` can reinstall it from git history.
 
 ## Rules on every install
@@ -55,7 +53,7 @@ For each **value** the binding wants (`desired`), with `live` the current value 
 
 Values the installer claimed before but no longer wants: if `live == prior`, remove the key; otherwise drop the claim silently. Empty parent objects are left in place.
 
-**Items** follow the same idea per element: an item the installer inserted and still wants stays; one it no longer wants is removed if still present; one the user removed is released and not re-added (it stays the user's even if they add it back); new items are inserted at the end of the array. Items already present that the installer did not insert are never claimed or removed. Push-guard deny rules (from `merge_guard`) are the exception to releasing: a missing one is added back on every install with a note, and an identical rule already in the file is claimed so it keeps the guard's place, because a program can rewrite its settings file (Antigravity does on sign-in) and the guard must not silently disappear. Turn the guard off by removing `merge_guard` from `bindings.json`. Antigravity's `permissions.allow` and `permissions.ask` grants follow the same rule, because Antigravity rewrites that file on sign-in; change the route in `bindings.json` to drop one.
+**Items** follow the same idea per element: an item the installer inserted and still wants stays; one it no longer wants is removed if still present; one the user removed is released and not re-added (it stays the user's even if they add it back); new items are inserted at the end of the array. Items already present that the installer did not insert are never claimed or removed. Push-guard deny rules (from `merge_guard`) are the exception to releasing: a missing one is added back on every install with a note, and an identical rule already in the file is claimed so it keeps the guard's place, because a program can rewrite its settings file (Antigravity does on sign-in) and the guard must not silently disappear. Turn the guard off by removing `merge_guard` from `bindings.json`. Antigravity's `permissions.allow` and `permissions.ask` grants follow the same rule, because Antigravity rewrites that file on sign-in; change the route in `bindings.json` to drop one. `install` re-applies guard entries (including Antigravity's `agent-harness-guard` hook) by design and prints a warning.
 
 **Blocks**: if the block's body equals the recorded body, replace it with the new body (or remove the block when no longer wanted). If the body was edited, leave the block and release it, with a note. If a claimed block was deleted, release it and do not re-add it. A released block stays the user's, even if its text is restored. A block that exists with no claim and no release is a conflict (`BindingError`), because its ownership is unknown. Instruction blocks go at the end of the file; the Codex block goes at the very top of `config.toml` and contains only top-level keys and dotted keys, so it can never change the TOML table that following lines belong to.
 
@@ -86,7 +84,7 @@ Each shared-file change records the exact bytes it was planned from (or that the
 
 ## Retirement
 
-When a route stops binding a shared file, the installer removes its unchanged claims from that file (values, items, blocks) while restoring any pre-existing `required` value whose origin was recorded and keeping any pre-existing or unknown `enforced` array item. A shared file is never deleted on retirement during `install`; if the file still carries `created: true` or `containers` metadata, that metadata moves to `retired_evidence` in `installation.json` until `uninstall` runs (or the route is re-added) so retiring an app does not orphan harness-created files or empty containers.
+When a route stops binding a shared file, the installer removes unchanged claims (restoring pre-existing `required` values and keeping pre-existing or unknown `enforced` items) without deleting the file. Any `created: true`, `containers`, or surviving edited/released entries move to `retired_evidence` in `installation.json` until `uninstall` runs or the route is re-added.
 
 ## Stable release path
 
