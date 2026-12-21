@@ -79,8 +79,8 @@ class ReinstallRegressions(unittest.TestCase):
         self.assertEqual(self.read()["defaultModelSelection"], live["defaultModelSelection"])
 
     def test_edit_inside_policy_block_survives_or_conflicts(self):
-        self.path = self.fixture.host / "CLAUDE.md"
-        self.route = {"id": "claude", "provider": "claude", "instruction": str(self.path)}
+        self.path = self.fixture.host / "AGENTS.md"
+        self.route = {"id": "codex", "provider": "codex", "instruction": str(self.path)}
         self.path.write_text("Personal note.\n")
         self.apply()
         original = self.path.read_text()

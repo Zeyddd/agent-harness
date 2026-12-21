@@ -316,8 +316,8 @@ class T3ValueRules(ClaimsCase):
 class InstructionBlockRules(ClaimsCase):
     def setUp(self):
         super().setUp()
-        self.path = self.host / "CLAUDE.md"
-        self.route = {"id": "claude", "provider": "claude", "instruction": str(self.path)}
+        self.path = self.host / "AGENTS.md"
+        self.route = {"id": "codex", "provider": "codex", "instruction": str(self.path)}
         self.routes = [self.route]
         self.policy = self.fixture.revision / "policy" / "personal-policy.md"
 
@@ -417,6 +417,30 @@ class InstructionBlockRules(ClaimsCase):
         self.apply()
         self.assertTrue(self.path.exists())
         self.assertIsNone(block(self.text()))
+
+    def test_claude_instruction_block_imports_state_policy_file_with_escaped_spaces(self):
+        spaced_state = self.host / "Application Support" / "agent-harness"
+        claude_md = self.host / "CLAUDE.md"
+        claude_md.write_text("Personal note.\n", newline="\n")
+        policy_file = spaced_state / "claude-policy.md"
+        from adapters.bindings import plan
+
+        routes = [{"id": "claude", "provider": "claude", "instruction": str(claude_md)}]
+        mutations = plan(self.fixture.revision, {"routes": routes}, spaced_state, {}, live_root=self.fixture.live)
+        by_path = {item.path: item for item in mutations}
+        expected_ref = "@" + policy_file.as_posix().replace(" ", r"\ ")
+        found = block(by_path[claude_md].content.decode("utf-8"))
+        self.assertEqual(found["body"], expected_ref + "\n")
+        self.assertIn("Shared engineering guidance.", by_path[policy_file].content.decode("utf-8"))
+        claude_md.write_bytes(by_path[claude_md].content)
+        policy_file.parent.mkdir(parents=True, exist_ok=True)
+        policy_file.write_bytes(by_path[policy_file].content)
+        self.policy.write_text("Updated release policy.\n", newline="\n")
+        previous = {str(claude_md): {"routes": ["claude"], "format": "text", "claims": by_path[claude_md].claims}}
+        again = {item.path: item for item in plan(
+            self.fixture.revision, {"routes": routes}, spaced_state, previous, live_root=self.fixture.live)}
+        self.assertEqual(again[claude_md].content, by_path[claude_md].content)
+        self.assertIn("Updated release policy.", again[policy_file].content.decode("utf-8"))
 
 
 class CodexConfigRules(ClaimsCase):

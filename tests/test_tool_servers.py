@@ -57,18 +57,23 @@ class ToolServers(ClaimsCase):
         self.assertTrue(any("conflicts" in note for note in self.notes()))
 
     def test_antigravity_tool_file_is_filled_and_cleaned_on_retirement(self):
-        tools = self.host / "mcp_config.json"
-        tools.write_bytes(b"")
+        tools = self.host / "gemini" / "config" / "mcp_config.json"
+        tools.parent.mkdir(parents=True)
+        tools.write_text('{"mcpServers": {"mine": {"command": "local"}}}\n')
+        before = tools.read_bytes()
+        plugin_mcp = self.host / "gemini" / "config" / "plugins" / "agent-harness" / "mcp_config.json"
         route = {"id": "agy", "provider": "antigravity", "tool_settings": str(tools), "tool_servers": True}
         self.routes = [route]
         self.apply()
-        servers = self.read_json(tools)["mcpServers"]
+        self.assertEqual(tools.read_bytes(), before)
+        servers = self.read_json(plugin_mcp)["mcpServers"]
         self.assertEqual(servers["context7"], {"serverUrl": "https://mcp.context7.com/mcp"})
         self.assertNotIn("openaiDeveloperDocs", servers)
         route["tool_servers"] = False
         self.apply()
-        self.assertEqual(self.read_json(tools).get("mcpServers"), {})
-        self.assertTrue(tools.is_file())
+        self.assertFalse(plugin_mcp.exists())
+        self.assertFalse((plugin_mcp.parent / "plugin.json").exists())
+        self.assertEqual(tools.read_bytes(), before)
 
 
 if __name__ == "__main__":

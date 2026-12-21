@@ -232,55 +232,56 @@ def _discovery(revision: Path, live: Path, route: dict[str, Any], previous: dict
     return result
 
 
-def _hook_items(value: Any) -> list[Any]:
-    events = value.values() if isinstance(value, dict) else []
-    return [item for event in events if isinstance(event, list) for entry in event if isinstance(entry, dict)
-            for item in entry.get("hooks") or []]
+def _antigravity_plugin(
+    route: dict[str, Any], previous: dict[str, dict[str, Any]], *,
+    servers: dict[str, dict[str, Any]] | None = None,
+    guard_command: str | None = None,
+) -> list[Mutation]:
+    """Bundle Antigravity's command guard hook and shared MCP servers as a harness-owned plugin.
 
-
-def _antigravity_guard(route: dict[str, Any], previous: dict[str, dict[str, Any]], command: str) -> list[Mutation]:
-    """The command guard as an Antigravity hook, which also runs in T3's Full access mode.
-
-    https://antigravity.google/docs/hooks: global hooks live in ~/.gemini/config/hooks.json, plugins carry their own hooks.json.
+    https://antigravity.google/docs/hooks and https://antigravity.google/docs/plugins: plugins under
+    <profile>/config/plugins/<name>/ carry plugin.json, hooks.json and mcp_config.json.
     """
+    if not servers and guard_command is None:
+        return []
     route_id = route["id"]
-    path = _guard_hooks(route)
-    hook = {"PreToolUse": [{"matcher": "run_command", "hooks": [{"type": "command", "command": command, "timeout": 10}]}]}
-    if route_kind(route) != "t3":
-        claims, keys = _JsonClaims(path, previous), ("agent-harness-guard",)
-        ours = _hook_items(hook) + _hook_items(claims.prior_values.get(json.dumps(list(keys))))
-        if any(item not in ours for item in _hook_items(claims.get(keys))):
-            raise BindingError(f"{path}: the agent-harness-guard entry holds a hook you added or changed; "
-                               "move it to an entry with its own name, then install again")
-        claims.value(keys, hook, required=True)
-        return [claims.finish(route_id)]
-    plugin = path.parent
+    plugin = _antigravity_plugin_dir(route)
     if _is_link(plugin) or (plugin.exists() and not plugin.is_dir()) or plugin.resolve() != plugin:
         raise BindingError(f"{route_id}: the guard plugin directory {plugin} is a symlink or redirected; "
                            "use the real directory Antigravity loads")
-    preferences = plugin.parent.parent / "config.json"
-    text = _read(preferences)
-    if text:
-        try:
-            data = json.loads(text)
-        except ValueError as error:
-            raise BindingError(f"cannot read the Antigravity preferences at {preferences}") from error
-        plugins = data.get("plugins", {}) if isinstance(data, dict) else {}
-        explicit = plugins.get(plugin.name, {}) if isinstance(plugins, dict) else {}
-        if isinstance(explicit, dict) and explicit.get("enabled") is False:
-            raise BindingError(f"{route_id}: the {plugin.name} plugin is disabled at {preferences}, "
-                               "so its guard hook would not run; enable it first")
-    manifest = {"name": path.parent.name, "version": "1.0.0", "description": "Command guard for this T3 provider.",
+    if guard_command is not None:
+        preferences = plugin.parent.parent / "config.json"
+        text = _read(preferences)
+        if text:
+            try:
+                data = json.loads(text)
+            except ValueError as error:
+                raise BindingError(f"cannot read the Antigravity preferences at {preferences}") from error
+            plugins = data.get("plugins", {}) if isinstance(data, dict) else {}
+            explicit = plugins.get(plugin.name, {}) if isinstance(plugins, dict) else {}
+            if isinstance(explicit, dict) and explicit.get("enabled") is False:
+                raise BindingError(f"{route_id}: the {plugin.name} plugin is disabled at {preferences}, "
+                                   "so its guard hook would not run; enable it first")
+    manifest = {"name": plugin.name, "version": "1.0.0",
+                "description": "Harness hooks and tool servers for this provider.",
                 "$schema": "https://antigravity.google/schemas/v1/plugin.json", "displayName": "Harness guard"}
-    return [_owned_file(path.parent / "plugin.json", (route_id,), json.dumps(manifest, indent=2) + "\n", previous, mode=0o644),
-            _owned_file(path, (route_id,), json.dumps({"agent-harness-guard": hook}, indent=2) + "\n", previous, mode=0o644)]
+    files = [_owned_file(plugin / "plugin.json", (route_id,), json.dumps(manifest, indent=2) + "\n",
+                         previous, mode=0o644)]
+    if guard_command is not None:
+        hook = {"PreToolUse": [{"matcher": "run_command",
+                                "hooks": [{"type": "command", "command": guard_command, "timeout": 10}]}]}
+        files.append(_owned_file(plugin / "hooks.json", (route_id,),
+                                 json.dumps({"agent-harness-guard": hook}, indent=2) + "\n", previous, mode=0o644))
+    if servers:
+        rendered = {name: {"serverUrl": spec["url"]} for name, spec in servers.items()}
+        files.append(_owned_file(plugin / "mcp_config.json", (route_id,),
+                                 json.dumps({"mcpServers": rendered}, indent=2) + "\n", previous, mode=0o644))
+    return files
 
 
+def _antigravity_plugin_dir(route: dict[str, Any]) -> Path:
+    """The plugins/agent-harness directory derived from an Antigravity route's own profile fields.
 
-def _guard_hooks(route: dict[str, Any]) -> Path:
-    """The hooks.json that receives the command guard, derived from the route's own profile fields.
-
-    T3: <profile>/config/plugins/agent-harness/hooks.json. Native: <home>/config/hooks.json.
     The profile is what tool_settings (and settings or skills, when recorded) agree on."""
     route_id = route["id"]
     t3 = route_kind(route) == "t3"
@@ -295,13 +296,12 @@ def _guard_hooks(route: dict[str, Any]) -> Path:
             raise BindingError(f"{route_id}: {key} must end in {'/'.join(tail)} to identify the Antigravity profile")
         bases[key] = path.parent.parent
     if "tool_settings" not in bases:
-        raise BindingError(f"{route_id}: merge_guard is on, so this Antigravity route needs tool_settings "
-                           "(<profile>/config/mcp_config.json) to locate its hooks.json")
+        raise BindingError(f"{route_id}: this Antigravity route needs tool_settings "
+                           "(<profile>/config/mcp_config.json) to locate its plugin directory")
     if len(set(bases.values())) != 1:
         raise BindingError(f"{route_id}: these fields point into different Antigravity profiles: "
                            + ", ".join(f"{key} -> {base}" for key, base in bases.items()))
-    base = bases["tool_settings"]
-    return base.joinpath("config", "plugins", "agent-harness", "hooks.json") if t3 else base / "config" / "hooks.json"
+    return bases["tool_settings"].joinpath("config", "plugins", "agent-harness")
 
 
 def _rule_path(path: Path) -> str:
@@ -419,11 +419,14 @@ class _JsonClaims:
         live = self.get(keys)
         if required:
             self.required.add(key)
+            was_released = key in self.released
             self.released.discard(key)
             if not _same(live, desired):
                 self.editor.replace(keys, desired)
                 if live is not _MISSING and not (key in self.prior_values and _same(live, self.prior_values[key])):
                     self.note(keys, "was changed, so the harness wrote its entry back")
+                elif live is _MISSING and (key in self.prior_values or was_released):
+                    self.note(keys, "was missing, so the harness wrote its entry back")
             self.values[key] = desired
             return
         if key in self.prior_values:
@@ -689,20 +692,37 @@ def _tool_servers(revision: Path, provider: str) -> dict[str, dict[str, Any]]:
     return servers
 
 
-def _claude_tool_plugin(state: Path, route_id: str, servers: dict[str, dict[str, Any]]) -> list[Mutation]:
+def _claude_import_path(path: Path) -> str:
+    text = path.as_posix()
+    if "\n" in text or "\r" in text:
+        raise BindingError(f"Claude import path must not contain a newline: {path}")
+    return text.replace(" ", r"\ ")
+
+
+def _claude_tool_plugin(
+    state: Path,
+    route_id: str,
+    servers: dict[str, dict[str, Any]] | None = None,
+    hook_entries: dict[str, list[dict[str, Any]]] | None = None,
+) -> list[Mutation]:
     root = state / "claude-plugins"
     marketplace = {"name": TOOL_MARKETPLACE, "owner": {"name": "agent-harness"},
-                   "description": "Tool servers shared by every agent on this machine",
+                   "description": "Tool servers and hooks shared by every agent on this machine",
                    "plugins": [{"name": TOOL_PLUGIN, "source": f"./plugins/{TOOL_PLUGIN}"}]}
-    plugin = {"name": TOOL_PLUGIN, "description": "Tool servers shared by every agent on this machine"}
-    rendered = {name: {"type": "http", "url": spec["url"]}
-                for name, spec in servers.items()}
+    plugin = {"name": TOOL_PLUGIN, "description": "Tool servers and hooks shared by every agent on this machine"}
     package = root / "plugins" / TOOL_PLUGIN
-    return [
+    files = [
         _text(root / ".claude-plugin" / "marketplace.json", route_id, json.dumps(marketplace, indent=2) + "\n"),
         _text(package / ".claude-plugin" / "plugin.json", route_id, json.dumps(plugin, indent=2) + "\n"),
-        _text(package / ".mcp.json", route_id, json.dumps({"mcpServers": rendered}, indent=2) + "\n"),
     ]
+    if servers:
+        rendered = {name: {"type": "http", "url": spec["url"]}
+                    for name, spec in servers.items()}
+        files.append(_text(package / ".mcp.json", route_id, json.dumps({"mcpServers": rendered}, indent=2) + "\n"))
+    if hook_entries:
+        files.append(_text(package / "hooks" / "hooks.json", route_id,
+                           json.dumps({"hooks": hook_entries}, indent=2) + "\n"))
+    return files
 
 
 def _toml_value(value: Any) -> str:
@@ -726,15 +746,6 @@ def _codex_tool_lines(existing: dict[str, Any], location: Path, servers: dict[st
             continue
         lines.extend(f"mcp_servers.{name}.{key} = {_toml_value(value)}" for key, value in spec.items())
     return lines
-
-
-def _antigravity_tools(route: dict[str, Any], previous: dict[str, dict[str, Any]],
-                       servers: dict[str, dict[str, Any]]) -> Mutation:
-    path = _absolute(route.get("tool_settings"), f"{route['id']} tool server settings")
-    claims = _JsonClaims(path, previous)
-    for name, spec in servers.items():
-        claims.value(("mcpServers", name), {"serverUrl": spec["url"]})
-    return claims.finish(route["id"])
 
 
 # https://code.claude.com/docs/en/memory#choose-which-instruction-files-load
@@ -798,15 +809,17 @@ def _provider_settings(
             claims.array(("permissions", "deny"), rules, enforced=rules)
         if _claude_user_settings(path):
             claims.value(AGENTS_MD_OPTION, "claude-md-and-agents-md")
-        if servers:
+        hook_entries = extras.claude_hook_entries(route, python, live)
+        if servers or hook_entries:
             source = {"source": {"source": "directory", "path": str(state / "claude-plugins")}}
-            claims.value(("extraKnownMarketplaces", TOOL_MARKETPLACE), source)
-            claims.value(("enabledPlugins", f"{TOOL_PLUGIN}@{TOOL_MARKETPLACE}"), True)
-            additions.extend(_claude_tool_plugin(state, route_id, servers))
-        for event, entries in extras.claude_hook_entries(route, python, live).items():
-            claims.array(("hooks", event), entries,
-                         enforced=[entry for entry in entries if entry["matcher"] == extras.GUARD_MATCHER],
-                         enforced_as=("guard hook", "set hooks to false on this route to turn the guard off"))
+            has_guard = any(
+                entry["matcher"] == extras.GUARD_MATCHER
+                for entries in hook_entries.values()
+                for entry in entries
+            )
+            claims.value(("extraKnownMarketplaces", TOOL_MARKETPLACE), source, required=has_guard)
+            claims.value(("enabledPlugins", f"{TOOL_PLUGIN}@{TOOL_MARKETPLACE}"), True, required=has_guard)
+            additions.extend(_claude_tool_plugin(state, route_id, servers, hook_entries))
         explore = extras.claude_explore_agent(route, path, previous)
         if explore is not None:
             additions.append(_text(explore[0], route_id, explore[1]))
@@ -988,7 +1001,7 @@ def plan(
             raise BindingError(f"duplicate or unrecognized provider route {route['id']}")
         _check_route_evidence(route)
         if route.get("provider") == "antigravity" and guard is not None:
-            _guard_hooks(route)
+            _antigravity_plugin_dir(route)
         ids.add(route["id"])
         if "instruction" in route and route_kind(route) == "t3":
             instruction_path = _absolute(route["instruction"], "T3 provider instruction path")
@@ -1000,6 +1013,8 @@ def plan(
     python = _absolute(binding_config.get("python", sys.executable), "installer Python")
     instructions: dict[Path, str] = {}
     instruction_files: dict[Path, Mutation] = {}
+    claude_policy_files: dict[Path, Mutation] = {}
+    claude_policy_bodies: dict[Path, str] = {}
     for route in routes:
         if "instruction" not in route:
             continue
@@ -1011,11 +1026,21 @@ def plan(
                     body = T3_POLICY.rstrip()
                 else:
                     body = _policy(policy, live, state, binding_config, t3=path in t3_instructions)
+                if route["provider"] == "claude":
+                    policy_text = body + "\n"
+                    policy_path = state / ("claude-t3-policy.md" if dedicated else "claude-policy.md")
+                    if policy_path in claude_policy_bodies and claude_policy_bodies[policy_path] != policy_text:
+                        policy_path = state / "claude-t3-full-policy.md"
+                    claude_policy_bodies[policy_path] = policy_text
+                    claude_policy_files[path] = _text(policy_path, route["id"], policy_text)
+                    block_lines = [f"@{_claude_import_path(policy_path)}"]
+                else:
+                    block_lines = body.splitlines()
                 claims = _TextClaims(path, previous)
                 if dedicated and not path.exists():
                     claims.prior.pop(BEGIN, None)
                     claims.released.discard(f"block:{BEGIN}")
-                claims.block(BEGIN, END, body.splitlines(), top=False)
+                claims.block(BEGIN, END, block_lines, top=False)
                 instruction_files[path] = claims.finish(route["id"])
                 instructions[path] = claims.text
         except BindingError as error:
@@ -1028,22 +1053,23 @@ def plan(
             if "instruction" in route:
                 path = _absolute(route["instruction"], f"{route_id} instruction file")
                 assignments.append(replace(instruction_files[path], routes=(route_id,)))
+                if path in claude_policy_files:
+                    assignments.append(replace(claude_policy_files[path], routes=(route_id,)))
             tools = route.get("tool_servers", False)
             if not isinstance(tools, bool):
                 raise BindingError("tool_servers must be true or false")
             servers = _tool_servers(revision, route["provider"]) if tools else None
-            if tools and route["provider"] == "antigravity":
-                assignments.append(_antigravity_tools(route, previous, servers))
-            elif tools and route["provider"] not in ("claude", "codex"):
+            if tools and route["provider"] not in ("claude", "codex", "antigravity"):
                 raise BindingError(f"{route['provider']} has no tool server binding")
             assignments.extend(_provider_settings(route, live, state, previous, servers=servers, python=python,
                                                   guard=guard is not None))
             if guard is not None and route["provider"] == "codex" and "settings" in route:
                 assignments.append(_codex_rules(route, previous))
             assignments.extend(_t3_settings(route, previous, instructions, t3_instructions))
-            if guard is not None and route["provider"] == "antigravity":
-                command = extras.script_command(python, live, "guard_commands.py", cmd_exe=os.name == "nt")
-                assignments.extend(_antigravity_guard(route, previous, command))
+            if route["provider"] == "antigravity":
+                command = (extras.script_command(python, live, "guard_commands.py", cmd_exe=os.name == "nt")
+                           if guard is not None else None)
+                assignments.extend(_antigravity_plugin(route, previous, servers=servers, guard_command=command))
             assignments.extend(_discovery(revision, live, route, previous))
         except BindingError as error:
             raise BindingError(f"{route_id}: {error}") from error
