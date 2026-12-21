@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import shutil
@@ -27,18 +28,36 @@ def git(cwd: Path, *args: str) -> str:
     ).stdout.strip()
 
 
+def _normalize_state(data: bytes, state: Path) -> bytes:
+    raw = str(state).encode("utf-8")
+    escaped = json.dumps(str(state))[1:-1].encode("utf-8")
+    return data.replace(escaped, b"<STATE>").replace(raw, b"<STATE>")
+
+
 def snapshot_tree(root: Path, state: Path) -> dict[str, str]:
     out = {}
     for directory, names, files in os.walk(root):
-        names[:] = [name for name in names if (Path(directory) / name) != state]
-        for entry in names + files:
-            path = Path(directory) / entry
+        keep = []
+        for name in names:
+            path = Path(directory) / name
+            if path == state:
+                continue
+            if tx.is_link(path):
+                rel = path.relative_to(root).as_posix()
+                target = os.readlink(path).removeprefix("\\\\?\\")
+                out[rel] = "link:" + _normalize_state(target.encode("utf-8"), state).decode("utf-8")
+                continue
+            keep.append(name)
+        names[:] = keep
+        for name in files:
+            path = Path(directory) / name
             rel = path.relative_to(root).as_posix()
             if tx.is_link(path):
-                out[rel] = "link:" + os.readlink(path).replace(str(state), "<STATE>")
+                target = os.readlink(path).removeprefix("\\\\?\\")
+                out[rel] = "link:" + _normalize_state(target.encode("utf-8"), state).decode("utf-8")
             elif path.is_file():
-                text = path.read_bytes().replace(str(state).encode(), b"<STATE>")
-                out[rel] = f"file:{text.hex()}"
+                digest = hashlib.sha256(_normalize_state(path.read_bytes(), state)).hexdigest()
+                out[rel] = f"file:{digest}"
     return out
 
 
