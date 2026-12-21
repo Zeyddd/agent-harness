@@ -97,6 +97,9 @@ def make_checkout_repo(dest: Path) -> tuple[str, str, str]:
     return rev_a, rev_b, rev_c
 
 
+LEGACY_RECORD_COMMIT = "f801d50beb6b0d0ff4c7ba47d2fac065ba484d96"
+
+
 class RestoreCliTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -277,16 +280,7 @@ class RestoreCliTests(unittest.TestCase):
         )
 
     def test_legacy_origin_main_record_converts_on_install_and_restore(self):
-        origin_main = subprocess.run(
-            ["git", "-C", str(ROOT), "rev-parse", "--verify", "--quiet", "origin/main^{commit}"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            check=False,
-        )
-        if origin_main.returncode != 0:
-            self.skipTest("origin/main is unavailable in this checkout")
-        origin_main_sha = origin_main.stdout.strip()
+        legacy_sha = LEGACY_RECORD_COMMIT
 
         for mode in ("install", "restore"):
             with self.subTest(mode=mode):
@@ -295,16 +289,16 @@ class RestoreCliTests(unittest.TestCase):
                 env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
                 subprocess.run(["git", "clone", "-q", str(ROOT), str(legacy_checkout)], check=True, env=env)
                 has_commit = subprocess.run(
-                    ["git", "-C", str(legacy_checkout), "cat-file", "-e", f"{origin_main_sha}^{{commit}}"],
+                    ["git", "-C", str(legacy_checkout), "cat-file", "-e", f"{legacy_sha}^{{commit}}"],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     check=False,
                 )
                 if has_commit.returncode != 0:
-                    self.skipTest("origin/main commit is unavailable in this checkout")
+                    self.skipTest(f"legacy installer commit {LEGACY_RECORD_COMMIT} is unavailable in this checkout")
                 git(legacy_checkout, "config", "user.email", "test@example.com")
                 git(legacy_checkout, "config", "user.name", "Test")
-                git(legacy_checkout, "checkout", "-q", origin_main_sha)
+                git(legacy_checkout, "checkout", "-q", legacy_sha)
                 install_a = self._run_checkout_cli(legacy_checkout, home, state, "install", "--apply")
                 self.assertEqual(install_a.returncode, 0, msg=install_a.stderr)
 
@@ -320,7 +314,7 @@ class RestoreCliTests(unittest.TestCase):
                 legacy_record = json.loads((state / "installation.json").read_text(encoding="utf-8"))
                 self.assertNotIn("previous_revision", legacy_record)
                 self.assertIsInstance(legacy_record.get("previous"), dict)
-                self.assertEqual(legacy_record["previous"]["revision"], origin_main_sha)
+                self.assertEqual(legacy_record["previous"]["revision"], legacy_sha)
                 self.assertIn("changes", legacy_record["previous"])
 
                 git(self.repo_copy, "checkout", "-q", self.rev_b)
@@ -336,7 +330,7 @@ class RestoreCliTests(unittest.TestCase):
                     self.assertEqual(res.returncode, 0, msg=res.stderr)
                     converted = json.loads((state / "installation.json").read_text(encoding="utf-8"))
                     self.assertNotIn("previous", converted)
-                    self.assertEqual(converted["revision"], origin_main_sha)
+                    self.assertEqual(converted["revision"], legacy_sha)
                     self.assertIsNone(converted["previous_revision"])
                     verify = self.run_cli(home, state, "verify")
                     self.assertEqual(verify.returncode, 0, msg=verify.stdout + verify.stderr)
