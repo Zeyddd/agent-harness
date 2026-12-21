@@ -239,11 +239,13 @@ class SharedFilesUpgradeCLI(unittest.TestCase):
 
     def test_cli_install_upgrades_pr10_import_block_to_rules_file(self) -> None:
         policy_file = self.state / "claude-policy.md"
-        policy_file.write_text("Old PR10 policy.\n", encoding="utf-8")
+        policy_bytes = b"Old PR10 policy.\n"
+        policy_file.write_bytes(policy_bytes)
         import_line = "@" + policy_file.as_posix().replace(" ", r"\ ") + "\n"
         self.claude_md.write_text(
             f"User intro note.\n\n{BEGIN}\n{import_line}{END}\nUser outro note.\n",
             encoding="utf-8",
+            newline="\n",
         )
         import base64
         installation = json.loads((self.state / "installation.json").read_text(encoding="utf-8"))
@@ -251,7 +253,7 @@ class SharedFilesUpgradeCLI(unittest.TestCase):
         installation["owned"][str(policy_file)] = {
             "routes": ["claude-native"],
             "before": {"kind": "missing"},
-            "current": {"kind": "file", "data": base64.b64encode(b"Old PR10 policy.\n").decode("ascii"), "mode": 0o644},
+            "current": {"kind": "file", "data": base64.b64encode(policy_bytes).decode("ascii"), "mode": 0o644},
         }
         (self.state / "installation.json").write_text(json.dumps(installation, indent=2) + "\n", encoding="utf-8")
 
