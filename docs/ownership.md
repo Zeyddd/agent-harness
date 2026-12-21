@@ -1,6 +1,6 @@
 # How the installer owns settings in other apps' files
 
-The installer writes into files that other programs also edit: Claude Code's `settings.json`, T3's `settings.json`, Antigravity's `hooks.json`, Codex's `config.toml`, and the instruction files (`CLAUDE.md`, `AGENTS.md`, T3 instruction files). For these **shared files** it owns only the individual values, array items and marked blocks it wrote, and it records exactly those as its ownership claims. It never rewrites anything else in a shared file. The rollback record `previous.changes` in `installation.json` is the one place a changed shared file's whole before and current contents are kept, so `restore` can undo the last install; the next install that records any change, including one that only releases ownership of a value you edited, replaces it, and an unchanged reinstall keeps the previous one. During an install and its recovery, `pending.json` in the state folder also holds the full before and current snapshots of every changed file until the install completes.
+The installer writes into files that other programs also edit: Claude Code's `settings.json`, T3's `settings.json`, Antigravity's `hooks.json`, Codex's `config.toml`, and the instruction files (`CLAUDE.md`, `AGENTS.md`, T3 instruction files). For these **shared files** it owns only the individual values, array items and marked blocks it wrote, and it records exactly those as its ownership claims. It never rewrites anything else in a shared file. During an install and its recovery, `pending.json` in the state folder holds the full before and current snapshots of every changed file until the install completes.
 
 Files the harness creates for itself (skills, its release folder, the T3 Antigravity guard plugin) are still owned whole, as before.
 
@@ -33,7 +33,7 @@ In `installation.json`, a shared file's entry under `owned` is:
 - Keys of `values` and `items` are `json.dumps(list_of_path_keys)`.
 - `blocks` maps the `BEGIN` marker line to the exact body text between the markers.
 - `released` lists claims the user took over (see below): values by their key as above, single array items as `item:<path key>:<json.dumps(item, sort_keys=True)>`, blocks as `block:<BEGIN marker>`.
-- Claims hold no `before` or `current` snapshots. Whole-file snapshots of shared files exist only in the rollback record `previous.changes` (from the most recent install that recorded any change, ownership-only changes included) and, temporarily, in `pending.json` while an install or its recovery runs.
+- Claims hold no `before` or `current` snapshots. Whole-file snapshots of shared files exist only temporarily in `pending.json` while an install or its recovery runs. `installation.json` records only `previous_revision` (the commit ID of the previous installed revision) so `restore` can reinstall it from git history.
 
 ## Rules on every install
 
@@ -77,7 +77,7 @@ Every planned change can carry notes: plain sentences naming the file and the do
 
 ## Races and recovery
 
-Each shared-file change records the exact bytes it was planned from (or that the file was missing); if the file changed between planning and writing, the install stops and asks to run again. A file whose bytes would not change is not rewritten. A shared file is never deleted, and a missing one is not created when the harness has nothing to write in it. A record whose claims are all empty is the same as no record. Writes still go through the journal, so an interrupted install is recovered. `restore` is an explicit rollback: it returns every file changed by the last install to its exact earlier state, including removing a file that install created. Files whose bytes that install did not change are left alone, so later edits to them do not block the rollback.
+Each shared-file change records the exact bytes it was planned from (or that the file was missing); if the file changed between planning and writing, the install stops and asks to run again. A file whose bytes would not change is not rewritten. A shared file is never deleted, and a missing one is not created when the harness has nothing to write in it. A record whose claims are all empty is the same as no record. Writes still go through the journal (`pending.json`), so an interrupted install is recovered to its exact earlier state. `restore` is separate from recovery: when no install is pending, it reinstalls `previous_revision` from the checkout's git history through the same plan, diff and commit path as `install`, using the current installer code and `bindings.json`, so later user edits are kept as `install` keeps them.
 
 ## Retirement
 
@@ -85,4 +85,4 @@ When a route stops binding a shared file, the installer removes its unchanged cl
 
 ## Stable release path
 
-Shared files never name a release folder. They name `<state>/active`, a link the installer owns that points at the installed release under `<state>/releases/<commit>`. A new release only moves that link, so after the first install the instruction blocks and T3 launch arguments stay byte-identical. An `active` path the harness did not create stops the install. The link belongs to every route. `restore` moves the link back with everything else, and pruning keeps the release the link and the last undo point at.
+Shared files never name a release folder. They name `<state>/active`, a link the installer owns that points at the installed release under `<state>/releases/<commit>`. A new release only moves that link, so after the first install the instruction blocks and T3 launch arguments stay byte-identical. An `active` path the harness did not create stops the install. The link belongs to every route. `restore` moves the link back by reinstalling the previous revision, and pruning keeps the release the link and `previous_revision` point at.

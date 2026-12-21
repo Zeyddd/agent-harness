@@ -675,30 +675,6 @@ class RacesAndRecovery(ClaimsCase):
             self.apply(planned)
         self.assertEqual(self.instruction.read_text(), edited)
 
-    def test_restore_returns_shared_files_to_pre_install_bytes(self):
-        self.route["instruction"] = str(self.instruction)
-        settings = b'{\n    "theme": "dark", "n": 1.50\n}\n'
-        notes = b"Personal note.\r\n"
-        self.path.write_bytes(settings)
-        self.instruction.write_bytes(notes)
-        self.apply()
-        self.assertNotEqual(self.path.read_bytes(), settings)
-        self.assertNotEqual(self.instruction.read_bytes(), notes)
-        tx.restore(self.fixture.state, self.installation)
-        self.assertEqual(self.path.read_bytes(), settings)
-        self.assertEqual(self.instruction.read_bytes(), notes)
-
-    def test_restore_after_second_install_returns_state_before_it(self):
-        self.path.write_text('{"theme": "dark"}\n', newline="\n")
-        self.apply()
-        self.write_json(self.path, {**self.read_json(self.path), "theme": "light"})
-        between = self.path.read_bytes()
-        self.route["t3_model_selection"] = {"instanceId": "codex", "model": "m1"}
-        self.apply()
-        self.assertNotEqual(self.path.read_bytes(), between)
-        tx.restore(self.fixture.state, self.installation)
-        self.assertEqual(self.path.read_bytes(), between)
-
     def test_interrupted_install_is_recovered(self):
         original = b'{"theme": "dark"}\n'
         self.path.write_bytes(original)

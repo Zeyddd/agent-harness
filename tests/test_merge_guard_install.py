@@ -42,8 +42,7 @@ class MergeGuardInstall(ClaimsCase):
         self.installation = result
         return changes
 
-    def test_install_writes_everything_and_restore_removes_it(self):
-        before = {path: path.read_bytes() for path in (self.settings, self.config)}
+    def test_install_writes_everything_and_is_idempotent(self):
         self.apply()
         base = self.fixture.state / "git-hooks"
         self.assertTrue(os.access(base / "agent-harness-pre-push-guard", os.X_OK))
@@ -54,11 +53,6 @@ class MergeGuardInstall(ClaimsCase):
         self.assertIn("Bash(glab mr merge *)", deny)
         self.assertTrue((self.codex / "rules" / "agent-harness.rules").is_file())
         self.assertEqual(self.apply(), {})
-        tx.restore(self.fixture.state, self.installation)
-        self.assertEqual(self.settings.read_bytes(), before[self.settings])
-        self.assertEqual(self.config.read_bytes(), before[self.config])
-        self.assertFalse((base / "agent-harness-pre-push-guard").exists())
-        self.assertFalse((self.codex / "rules" / "agent-harness.rules").exists())
 
     def test_auto_on_an_old_git_installs_no_hook_and_says_so(self):
         from unittest.mock import patch
