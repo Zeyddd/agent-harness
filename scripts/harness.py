@@ -125,6 +125,7 @@ def resolve_commit(checkout: Path, revision: str) -> str | None:
 def _install_revision(
     state: Path, checkout: Path, installation: dict, revision: str,
     config: dict, apply: bool, *, clear_previous: bool = False,
+    warn_uncommitted: bool = True,
 ) -> None:
     from adapters.bindings import plan
 
@@ -139,7 +140,7 @@ def _install_revision(
         changes = differences(mutations, previous)
         affected = {route for change in changes.values() for route in change["routes"]}
         notes = [note for mutation in mutations for note in mutation.notes]
-        if not clear_previous and git(checkout, "status", "--porcelain", "--", "policy/personal-policy.md"):
+        if warn_uncommitted and git(checkout, "status", "--porcelain", "--", "policy/personal-policy.md"):
             notes.insert(0, "policy/personal-policy.md has uncommitted changes. The installer uses committed files "
                             "only, so that edit will not be installed until you commit it.")
         print(json.dumps({
@@ -302,18 +303,21 @@ def do_restore(state: Path, args: argparse.Namespace) -> None:
         if not prev_rev:
             raise Conflict(
                 "No interrupted update or previous revision is recorded. "
-                "To install a specific commit, run git checkout <sha> and then python3 scripts/harness.py install --apply."
+                "To install a specific commit, fetch it if this checkout does not have it, "
+                "then run git checkout <sha> and python3 scripts/harness.py install --apply."
             )
         checkout = running_checkout(None, installation)
         if not resolve_commit(checkout, prev_rev):
             raise Conflict(
                 f"Previous revision {prev_rev} is not in {checkout}. "
-                f"To install a specific commit, run git checkout {prev_rev} and then python3 scripts/harness.py install --apply."
+                f"Fetch the missing history first (for example, git fetch --unshallow or git fetch origin {prev_rev}), "
+                f"or use a checkout that contains it, then run git checkout {prev_rev} and python3 scripts/harness.py install --apply."
             )
         config = binding_config(state)
         if not config.get("routes"):
             raise Conflict(f"No observed routes recorded in {state / 'bindings.json'}.")
-        _install_revision(state, checkout, installation, prev_rev, config, args.apply, clear_previous=True)
+        _install_revision(state, checkout, installation, prev_rev, config, args.apply,
+                          clear_previous=True, warn_uncommitted=False)
 
 
 def safe_merge_command(state: Path, args: argparse.Namespace) -> int:

@@ -163,7 +163,7 @@ python3 scripts/harness.py forge --project example -- 'repos/example-org/example
 
 ## Guard pushes and merges
 
-Set `merge_guard` in `bindings.json` to turn this on; it is off without it. To turn it off, remove `merge_guard` from `bindings.json` and run `install --apply`.
+Set `merge_guard` in `bindings.json` to turn this on; it is off without it. To turn it off, remove `merge_guard` from `bindings.json` and run `install --apply`; that removes the git pre-push hook, Claude's `permissions.deny` rules, Codex's `rules/agent-harness.rules` and Antigravity's guard hook. Two protections remain: the forge helper's built-in refusal of merge endpoints and mutations is always on, and Claude's `PreToolUse` command guard is controlled independently by `hooks` on the Claude route (enabled by default natively). Setting `"hooks": false` on that route removes Claude's command guard hook, and also disables its `SessionStart` compaction hook.
 
 ```json
 {"merge_guard": {"git_config": "/home/you/.gitconfig", "git_hook": "auto"}}
@@ -256,7 +256,7 @@ If you have divergent local commits (such as a policy edit), `git merge --ff-onl
 - T3 is not pinned. Update it only with the user's yes, then run [After a T3 update](#after-a-t3-update).
 - The installer restores only files it owns. Recover project work and provider histories from your own backup into an isolated directory and bring back only what you need. Keep backups and keys outside Git.
 - Compare with another host over SSH, read-only: `python3 scripts/harness.py verify --compare-hosts SSH_HOST`.
-- **If an install broke or was interrupted:** `restore --apply` first recovers an interrupted install from `pending.json` (returning changed files to their earlier state and stopping on a local edit). When no install is pending, `restore` previews and `restore --apply` reinstalls `previous_revision` from the checkout's git history through the normal install path (keeping user edits as `install` does, then clearing `previous_revision`). If no previous revision is recorded or the commit is no longer in the checkout, run `git checkout <sha>` and then `python3 scripts/harness.py install --apply`.
+- **If an install broke or was interrupted:** `restore --apply` first recovers an interrupted install from `pending.json` (returning changed files to their earlier state, stopping on a local edit, and keeping `previous_revision`). When no install is pending, `restore` previews and `restore --apply` reinstalls `previous_revision` from the checkout's git history through the normal install path (keeping user edits as `install` does, and clearing `previous_revision` only when that reinstall completes). If no previous revision is recorded, run `git checkout <sha>` (fetching it first if needed) and then `python3 scripts/harness.py install --apply`. If the recorded commit is missing from the checkout, fetch it first (for example, `git fetch --unshallow` or `git fetch origin <sha>`) or use a checkout that contains it, then run `git checkout <sha>` and `python3 scripts/harness.py install --apply`.
 
 ### Scoped update credential
 

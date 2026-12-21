@@ -460,7 +460,14 @@ def recover(state: Path) -> bool:
     for stage in active_staging:
         if (stage.exists() or is_link(stage)) and not _valid_staging_dir(stage):
             raise Conflict(f"Temporary staging directory conflicts with a local edit: {stage}")
-    if load_json(state / "installation.json") == journal["result"]:
+    journal_result = journal.get("result")
+    journal_tx = journal_result.get("tx_id") if isinstance(journal_result, dict) else None
+    installed = load_json(state / "installation.json")
+    if journal_tx:
+        committed = isinstance(installed, dict) and installed.get("tx_id") == journal_tx
+    else:
+        committed = installed == journal_result
+    if committed:
         for stage in active_staging:
             _remove_staging_dir(stage)
         for path_str, backup in backups.items():
@@ -539,6 +546,7 @@ def commit(state: Path, changes: dict, result: dict) -> None:
         return
     copy_children = _index_copy_children(changes)
     tx_id = secrets.token_hex(6)
+    result = {**result, "tx_id": tx_id}
     backups: dict[str, Path] = {}
     staging: dict[str, Path] = {}
     for path_str, change in changes.items():

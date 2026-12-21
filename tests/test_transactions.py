@@ -56,6 +56,68 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual(record["owned"][str(target)]["before"], {"kind": "missing"})
             self.assertEqual(tx.differences([only_a], record["owned"]), {})
 
+    def test_interrupted_same_revision_repair_rolls_back_and_committed_tx_keeps_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            state = root / "state"
+            state.mkdir()
+            first = root / "first.txt"
+            second = root / "second.txt"
+            first.write_bytes(b"before-1\n")
+            second.write_bytes(b"before-2\n")
+            record = {"revision": "r1", "owned": {}}
+            tx.save_json(state / "installation.json", record)
+            changes = {
+                str(first): {"before": file_state(b"before-1\n"), "current": file_state(b"after-1\n"), "routes": ["a"]},
+                str(second): {"before": file_state(b"before-2\n"), "current": file_state(b"after-2\n"), "routes": ["a"]},
+            }
+            real_write = tx.write
+
+            def fail_on_second(path, value, *args, **kwargs):
+                if Path(path) == second:
+                    raise OSError("permission denied on second file")
+                return real_write(path, value, *args, **kwargs)
+
+            with patch.object(tx, "write", side_effect=fail_on_second):
+                with self.assertRaises(OSError):
+                    tx.commit(state, changes, record)
+
+            self.assertEqual(first.read_bytes(), b"before-1\n")
+            self.assertEqual(second.read_bytes(), b"before-2\n")
+            self.assertFalse((state / "pending.json").exists())
+
+            # If installation.json was written for this tx before pending.json was unlinked, recovery keeps it.
+            real_unlink = Path.unlink
+            class SimulatedStop(BaseException):
+                pass
+
+            def stop_on_journal_unlink(self_path, *args, **kwargs):
+                if self_path == state / "pending.json":
+                    raise SimulatedStop("stopped before unlink")
+                return real_unlink(self_path, *args, **kwargs)
+
+            with patch.object(Path, "unlink", new=stop_on_journal_unlink):
+                with self.assertRaises(SimulatedStop):
+                    tx.commit(state, changes, record)
+
+            self.assertTrue((state / "pending.json").exists())
+            self.assertTrue(tx.recover(state))
+            self.assertEqual(first.read_bytes(), b"after-1\n")
+            self.assertEqual(second.read_bytes(), b"after-2\n")
+            self.assertFalse((state / "pending.json").exists())
+
+            # A legacy pending journal without tx_id in result still recovers via result equality.
+            first.write_bytes(b"after-1\n")
+            second.write_bytes(b"before-2\n")
+            tx.save_json(state / "pending.json", {
+                "changes": changes,
+                "result": {"revision": "r2", "owned": {}},
+            })
+            self.assertTrue(tx.recover(state))
+            self.assertEqual(first.read_bytes(), b"before-1\n")
+            self.assertEqual(second.read_bytes(), b"before-2\n")
+            self.assertFalse((state / "pending.json").exists())
+
     def test_apply_repeat_and_preserve_divergence(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

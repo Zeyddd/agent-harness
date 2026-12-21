@@ -254,55 +254,200 @@ class RestoreCliTests(unittest.TestCase):
             res = self.run_cli(home, state, *cmd)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn(missing_sha, res.stderr)
+            self.assertIn("git fetch", res.stderr)
             self.assertIn(f"git checkout {missing_sha}", res.stderr)
             self.assertIn("install --apply", res.stderr)
 
+    def _run_checkout_cli(self, checkout: Path, home: Path, state: Path, *args: str) -> subprocess.CompletedProcess:
+        env = {
+            **os.environ,
+            "HOME": str(home),
+            "USERPROFILE": str(home),
+            "LOCALAPPDATA": str(home / "AppData" / "Local"),
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+        return subprocess.run(
+            [sys.executable, str(checkout / "scripts" / "harness.py"), "--state-dir", str(state), *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+            check=False,
+        )
+
     def test_legacy_origin_main_record_converts_on_install_and_restore(self):
+        origin_main = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "--verify", "--quiet", "origin/main^{commit}"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+        )
+        if origin_main.returncode != 0:
+            self.skipTest("origin/main is unavailable in this checkout")
+        origin_main_sha = origin_main.stdout.strip()
+
         for mode in ("install", "restore"):
             with self.subTest(mode=mode):
                 home, state = self.setup_home(f"legacy-{mode}")
-                git(self.repo_copy, "checkout", "-q", self.rev_a)
-                self.assertEqual(self.run_cli(home, state, "install", "--apply").returncode, 0)
-                record_a = json.loads((state / "installation.json").read_text(encoding="utf-8"))
+                legacy_checkout = home / "legacy-checkout"
+                env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+                subprocess.run(["git", "clone", "-q", str(ROOT), str(legacy_checkout)], check=True, env=env)
+                has_commit = subprocess.run(
+                    ["git", "-C", str(legacy_checkout), "cat-file", "-e", f"{origin_main_sha}^{{commit}}"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+                if has_commit.returncode != 0:
+                    self.skipTest("origin/main commit is unavailable in this checkout")
+                git(legacy_checkout, "config", "user.email", "test@example.com")
+                git(legacy_checkout, "config", "user.name", "Test")
+                git(legacy_checkout, "checkout", "-q", origin_main_sha)
+                install_a = self._run_checkout_cli(legacy_checkout, home, state, "install", "--apply")
+                self.assertEqual(install_a.returncode, 0, msg=install_a.stderr)
+
+                policy = legacy_checkout / "policy" / "personal-policy.md"
+                policy.write_text(policy.read_text(encoding="utf-8") + "\nLegacy B rule.\n", encoding="utf-8", newline="\n")
+                git(legacy_checkout, "add", "policy/personal-policy.md")
+                git(legacy_checkout, "commit", "-q", "-m", "legacy revision B")
+                legacy_b = git(legacy_checkout, "rev-parse", "HEAD")
+
+                install_b = self._run_checkout_cli(legacy_checkout, home, state, "install", "--apply")
+                self.assertEqual(install_b.returncode, 0, msg=install_b.stderr)
+
+                legacy_record = json.loads((state / "installation.json").read_text(encoding="utf-8"))
+                self.assertNotIn("previous_revision", legacy_record)
+                self.assertIsInstance(legacy_record.get("previous"), dict)
+                self.assertEqual(legacy_record["previous"]["revision"], origin_main_sha)
+                self.assertIn("changes", legacy_record["previous"])
 
                 git(self.repo_copy, "checkout", "-q", self.rev_b)
-                self.assertEqual(self.run_cli(home, state, "install", "--apply").returncode, 0)
-                record_b = json.loads((state / "installation.json").read_text(encoding="utf-8"))
-
-                # Rewrite installation.json into origin/main's format (previous object, no previous_revision).
-                legacy = {key: value for key, value in record_b.items() if key != "previous_revision"}
-                legacy["previous"] = {
-                    "checkout": record_a["checkout"],
-                    "revision": self.rev_a,
-                    "root": record_a["root"],
-                    "routes": record_a["routes"],
-                    "owned": record_a["owned"],
-                    "changes": {
-                        str(home / ".claude" / "CLAUDE.md"): {
-                            "before": {"kind": "missing"},
-                            "current": {"kind": "missing"},
-                            "routes": ["claude-native"],
-                        }
-                    },
-                }
-                (state / "installation.json").write_text(json.dumps(legacy, indent=2) + "\n", encoding="utf-8")
-
                 if mode == "install":
                     res = self.run_cli(home, state, "install", "--apply")
                     self.assertEqual(res.returncode, 0, msg=res.stderr)
                     converted = json.loads((state / "installation.json").read_text(encoding="utf-8"))
                     self.assertNotIn("previous", converted)
                     self.assertEqual(converted["revision"], self.rev_b)
-                    self.assertEqual(converted["previous_revision"], self.rev_a)
+                    self.assertEqual(converted["previous_revision"], legacy_b)
                 else:
                     res = self.run_cli(home, state, "restore", "--apply")
                     self.assertEqual(res.returncode, 0, msg=res.stderr)
                     converted = json.loads((state / "installation.json").read_text(encoding="utf-8"))
                     self.assertNotIn("previous", converted)
-                    self.assertEqual(converted["revision"], self.rev_a)
+                    self.assertEqual(converted["revision"], origin_main_sha)
                     self.assertIsNone(converted["previous_revision"])
                     verify = self.run_cli(home, state, "verify")
                     self.assertEqual(verify.returncode, 0, msg=verify.stdout + verify.stderr)
+
+    def test_interrupted_same_revision_repair_recovers_via_cli(self):
+        import textwrap
+
+        home = self.tmp / "same-rev-interrupt"
+        state = home / "state"
+        claude = home / ".claude"
+        gemini = home / ".gemini"
+        gemini_cfg = gemini / "config"
+        claude.mkdir(parents=True)
+        gemini_cfg.mkdir(parents=True)
+        state.mkdir(parents=True)
+        settings_path = claude / "settings.json"
+        hooks_path = gemini_cfg / "hooks.json"
+        (claude / "CLAUDE.md").write_text("Personal instructions.\n", encoding="utf-8", newline="\n")
+        settings_path.write_text('{"theme": "dark"}\n', encoding="utf-8", newline="\n")
+        (gemini / "AGENTS.md").write_text("Personal gemini instructions.\n", encoding="utf-8", newline="\n")
+        (gemini_cfg / "mcp_config.json").write_text("{}\n", encoding="utf-8", newline="\n")
+        bindings = {
+            "merge_guard": {"git_config": str(home / ".gitconfig"), "git_hook": "auto"},
+            "routes": [
+                {
+                    "id": "claude-native",
+                    "provider": "claude",
+                    "instruction": str(claude / "CLAUDE.md"),
+                    "skills": str(claude / "skills"),
+                    "settings": str(settings_path),
+                },
+                {
+                    "id": "antigravity-native",
+                    "provider": "antigravity",
+                    "instruction": str(gemini / "AGENTS.md"),
+                    "skills": str(gemini_cfg / "skills"),
+                    "tool_settings": str(gemini_cfg / "mcp_config.json"),
+                },
+            ],
+        }
+        (state / "bindings.json").write_text(json.dumps(bindings, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+        git(self.repo_copy, "checkout", "-q", self.rev_a)
+        self.assertEqual(self.run_cli(home, state, "install", "--apply").returncode, 0)
+        git(self.repo_copy, "checkout", "-q", self.rev_b)
+        self.assertEqual(self.run_cli(home, state, "install", "--apply").returncode, 0)
+
+        claude_data = json.loads(settings_path.read_text(encoding="utf-8"))
+        claude_data["permissions"]["deny"] = claude_data["permissions"]["deny"][1:]
+        settings_path.write_text(json.dumps(claude_data, indent=2) + "\n", encoding="utf-8", newline="\n")
+        hooks_data = json.loads(hooks_path.read_text(encoding="utf-8"))
+        hooks_data.pop("agent-harness-guard")
+        hooks_path.write_text(json.dumps(hooks_data, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+        pre_settings = settings_path.read_bytes()
+        pre_hooks = hooks_path.read_bytes()
+
+        scripts_dir = str(self.repo_copy / "scripts")
+        child = textwrap.dedent(f"""
+            import os, sys
+            from pathlib import Path
+            sys.path.insert(0, {scripts_dir!r})
+            import harness, transactions as tx
+
+            targets = {{Path({str(settings_path)!r}), Path({str(hooks_path)!r})}}
+            written = []
+            real_write = tx.write
+
+            def stop_before_second(path, value, *args, **kwargs):
+                p = Path(path)
+                if p in targets:
+                    if written:
+                        os._exit(99)
+                    result = real_write(path, value, *args, **kwargs)
+                    written.append(p)
+                    return result
+                return real_write(path, value, *args, **kwargs)
+
+            tx.write = stop_before_second
+            harness.main(["--state-dir", {str(state)!r}, "install", "--apply"])
+        """)
+        env = {
+            **os.environ,
+            "HOME": str(home),
+            "USERPROFILE": str(home),
+            "LOCALAPPDATA": str(home / "AppData" / "Local"),
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+        proc = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True, env=env)
+        self.assertEqual(proc.returncode, 99, msg=proc.stderr or proc.stdout)
+        self.assertTrue((state / "pending.json").exists())
+        self.assertNotEqual(
+            settings_path.read_bytes() != pre_settings,
+            hooks_path.read_bytes() != pre_hooks,
+        )
+
+        preview = self.run_cli(home, state, "restore")
+        self.assertEqual(preview.returncode, 0, msg=preview.stderr)
+        preview_data = json.loads(preview.stdout)
+        self.assertTrue(preview_data["interrupted_update"])
+        self.assertEqual(preview_data["previous_revision"], self.rev_a)
+
+        recovered = self.run_cli(home, state, "restore", "--apply")
+        self.assertEqual(recovered.returncode, 0, msg=recovered.stderr)
+        self.assertFalse((state / "pending.json").exists())
+        self.assertEqual(settings_path.read_bytes(), pre_settings)
+        self.assertEqual(hooks_path.read_bytes(), pre_hooks)
+        record = json.loads((state / "installation.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["revision"], self.rev_b)
+        self.assertEqual(record["previous_revision"], self.rev_a)
 
     def test_prune_keeps_previous_revision_release_and_drops_older(self):
         home, state = self.setup_home("prune")
