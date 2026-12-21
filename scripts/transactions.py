@@ -568,6 +568,9 @@ def recover(state: Path) -> bool:
                     write(path, change["before"], backup=backup, stage_dir=stage_dir)
                 else:
                     write(path, change["before"], stage_dir=stage_dir)
+        journal_dirs = journal.get("created_dirs", [])
+        if journal_dirs:
+            remove_empty_dirs(journal_dirs, exclude=(state,))
     journal_path.unlink()
     return True
 
@@ -609,13 +612,21 @@ def commit(state: Path, changes: dict, result: dict) -> None:
             if stage.exists() or is_link(stage):
                 raise Conflict(f"Temporary staging directory already exists at {stage}")
         staging[parent_str] = stage
+    new_dirs: set[str] = set()
+    for path_str, change in changes.items():
+        if change["current"] != change["before"] and change["current"]["kind"] != "missing":
+            for missing in _missing_ancestors(Path(path_str).parent):
+                new_dirs.add(str(missing))
+    if new_dirs:
+        result = {**result, "created_dirs": sorted(set(result.get("created_dirs", [])) | new_dirs)}
     journal = {"tx_id": tx_id, "changes": changes, "result": result}
     if backups:
         journal["backups"] = {key: str(value) for key, value in backups.items()}
     if staging:
         journal["staging"] = {key: str(value) for key, value in staging.items()}
+    if new_dirs:
+        journal["created_dirs"] = sorted(new_dirs)
     save_json(state / "pending.json", journal)
-    new_dirs: set[str] = set()
     try:
         for path_str, change in changes.items():
             path = Path(path_str)
@@ -626,12 +637,12 @@ def commit(state: Path, changes: dict, result: dict) -> None:
                 write(path, change["current"], backup=backups.get(path_str), stage_dir=stage_dir,
                       created_dirs=new_dirs)
         if new_dirs:
-            result = {**result, "created_dirs": sorted(set(result.get("created_dirs", [])) | new_dirs)}
+            merged_dirs = sorted(set(result.get("created_dirs", [])) | new_dirs)
+            if merged_dirs != result.get("created_dirs"):
+                result = {**result, "created_dirs": merged_dirs}
         save_json(state / "installation.json", result)
     except (OSError, ValueError):
         recover(state)
-        if new_dirs:
-            remove_empty_dirs(new_dirs, exclude=(state,))
         raise
     (state / "pending.json").unlink()
 
@@ -645,15 +656,35 @@ def previous_revision(installation: dict) -> str | None:
     return None
 
 
+def _has_active_claims(claims: dict) -> bool:
+    return any(claims.get(kind) for kind in ("values", "items", "blocks", "released"))
+
+
+def _has_leftover_evidence(claims: dict) -> bool:
+    return claims.get("created") is True or bool(claims.get("containers"))
+
+
 def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: Path, routes: dict) -> dict:
     owned = prior.get("owned", {}).copy()
+    retired = {
+        path: entry for path, entry in prior.get("retired_evidence", {}).items()
+        if path not in owned and (Path(path).exists() or is_link(Path(path)))
+    }
     for path, change in changes.items():
         if "claims" in change:
             claims = change["claims"]
-            if any(claims.get(kind) for kind in ("values", "items", "blocks", "released")):
+            if change["current"]["kind"] == "missing":
+                owned.pop(path, None)
+                retired.pop(path, None)
+            elif _has_active_claims(claims):
                 owned[path] = {"routes": change["routes"], "format": change["format"], "claims": claims}
+                retired.pop(path, None)
+            elif _has_leftover_evidence(claims):
+                owned.pop(path, None)
+                retired[path] = {"routes": change["routes"], "format": change["format"], "claims": claims}
             else:
                 owned.pop(path, None)
+                retired.pop(path, None)
             continue
         existing = owned.get(path)
         before = existing["before"] if existing else change["before"]
@@ -671,6 +702,8 @@ def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: P
         "owned": owned,
         "previous_revision": prev_rev,
     }
+    if retired:
+        record["retired_evidence"] = retired
     created_dirs = [d for d in prior.get("created_dirs", []) if Path(d).is_dir() and not is_link(Path(d))]
     if created_dirs:
         record["created_dirs"] = sorted(set(created_dirs))

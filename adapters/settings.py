@@ -72,6 +72,39 @@ def _kept_comments(tokens: list[Any]) -> list[Any]:
     return [token for token in tokens if not isinstance(token, str)]
 
 
+def _collect_comments(node: Any) -> list[Any]:
+    """Collect every comment token attached to or nested inside a json5 AST node in source order."""
+    comments: list[Any] = []
+
+    def walk(current: Any) -> None:
+        for attr in ("wsc_before", "leading_wsc"):
+            comments.extend(_kept_comments(getattr(current, attr, None) or ()))
+        if hasattr(current, "key_value_pairs"):
+            for key, value in current.key_value_pairs:
+                walk(key)
+                walk(value)
+        elif hasattr(current, "values"):
+            for value in current.values:
+                walk(value)
+        comments.extend(_kept_comments(getattr(current, "wsc_after", None) or ()))
+
+    walk(node)
+    return comments
+
+
+def _with_comments(tokens: list[Any], comments: list[Any], ending: str) -> list[Any]:
+    """Append rescued comments to a token list, keeping line comments newline-terminated."""
+    result = list(tokens)
+    if not comments:
+        return result
+    if not result or not (isinstance(result[-1], str) and result[-1].endswith(("\n", "\r"))):
+        result.append(ending)
+    for comment in comments:
+        result.append(comment)
+        result.append(ending)
+    return result
+
+
 def _has_comments(node: Any) -> bool:
     for attr in ("wsc_before", "wsc_after", "leading_wsc"):
         if any(not isinstance(token, str) for token in getattr(node, attr, None) or ()):
@@ -92,7 +125,7 @@ class JsonSettings:
         self.strict = path.suffix.lower() != ".jsonc"
         self.new = not source
         self.changed = False
-        self.created_containers: set[str] = set()
+        self.created_containers: dict[str, str] = {}
         if self.new:
             self.data: dict[str, Any] = {}
             return
@@ -101,6 +134,7 @@ class JsonSettings:
             from importlib.metadata import version
             from json5.dumper import ModelDumper
             from json5.loader import DefaultLoader, ModelLoader
+            from json5.model import DoubleQuotedString
 
             if version("json-five") != "1.1.2":
                 raise ImportError("a different json-five version is installed")
@@ -110,10 +144,21 @@ class JsonSettings:
                                f'python -m pip install --target "{target}.new" -r adapters/requirements-jsonc.txt '
                                f'&& {{ [ ! -e "{target}" ] || {{ rm -r "{target}.old" 2>/dev/null; mv "{target}" "{target}.old"; }}; }} '
                                f'&& {{ mv "{target}.new" "{target}" || {{ mv "{target}.old" "{target}" 2>/dev/null; false; }}; }}') from error
+
+        # json-five 1.1.2 unescapes \xHH and \uHHHH before \\, corrupting strings like ...\x64\...
+        class _JsoncLoader(DefaultLoader):
+            def load(self, node: Any) -> Any:
+                if isinstance(node, DoubleQuotedString) and ("\\x" in node.raw_value or "\\u" in node.raw_value):
+                    try:
+                        return json.loads(node.raw_value)
+                    except ValueError:
+                        pass
+                return super().load(node)
+
         self.parser = json5
         self.model_loader = ModelLoader
         self.dumper = ModelDumper
-        self.load_model = DefaultLoader(object_pairs_hook=_unique_object).load
+        self.load_model = _JsoncLoader(object_pairs_hook=_unique_object).load
         try:
             strict_data = json.loads(source, object_pairs_hook=_unique_object) if self.strict else None
             self.document = self.parser.loads(source, loader=self.model_loader())
@@ -134,7 +179,7 @@ class JsonSettings:
         for index, key in enumerate(keys):
             if key not in data:
                 self._add_field(data, model, key, {}, index)
-                self.created_containers.add(json.dumps(list(keys[:index + 1])))
+                self.created_containers.setdefault(json.dumps(list(keys[:index + 1])), "object")
             if not isinstance(data[key], dict):
                 raise BindingError(f"existing {'.'.join(keys[:index + 1])} must be an object")
             data = data[key]
@@ -212,6 +257,33 @@ class JsonSettings:
         data[key] = desired
         self.changed = True
 
+    def _preserve_removed_comments(self, model: Any, index: int, comments: list[Any]) -> None:
+        if not comments:
+            return
+        ending = "\r\n" if "\r\n" in self.source else "\n"
+        if hasattr(model, "keys"):
+            if not model.keys:
+                model.leading_wsc = _with_comments(getattr(model, "leading_wsc", None) or [], comments, ending)
+            elif index < len(model.keys):
+                model.keys[index].wsc_before = _with_comments([], comments, ending) + list(
+                    model.keys[index].wsc_before
+                )
+            else:
+                model.values[-1].wsc_after = _with_comments(
+                    _kept_comments(model.values[-1].wsc_after), comments, ending
+                )
+        else:
+            if not model.values:
+                model.leading_wsc = _with_comments(getattr(model, "leading_wsc", None) or [], comments, ending)
+            elif index < len(model.values):
+                model.values[index].wsc_before = _with_comments([], comments, ending) + list(
+                    model.values[index].wsc_before
+                )
+            else:
+                model.values[-1].wsc_after = _with_comments(
+                    _kept_comments(model.values[-1].wsc_after), comments, ending
+                )
+
     def remove(self, keys: tuple[str, ...]) -> None:
         """Delete a field the binding wrote earlier, keeping the surrounding source tokens."""
         data, model = self.data, None if self.new else self.document.value
@@ -228,9 +300,10 @@ class JsonSettings:
             index = next((i for i, candidate in enumerate(model.keys) if self.load_model(candidate) == key), None)
             if index is None:
                 raise BindingError(f"could not locate JSON setting {'.'.join(keys)} in the source")
-            removed = model.values[index]
+            removed_key, removed = model.keys[index], model.values[index]
+            comments = _collect_comments(removed_key) + _collect_comments(removed)
             del model.keys[index], model.values[index]
-            if model.keys and index == len(model.keys) and model.trailing_comma is None:
+            if model.keys and index == len(model.keys) and model.trailing_comma is None and not comments:
                 model.values[-1].wsc_after = _kept_comments(model.values[-1].wsc_after) + removed.wsc_after
             elif model.keys and 0 < index < len(model.keys):
                 prev_after = model.values[index - 1].wsc_after
@@ -238,6 +311,7 @@ class JsonSettings:
                     model.values[index - 1].wsc_after = []
             if not model.keys:
                 model.trailing_comma = None
+            self._preserve_removed_comments(model, index, comments)
         del data[key]
         self.changed = True
 
@@ -248,11 +322,13 @@ class JsonSettings:
         if model is not None:
             array = self._field(model, keys[-1])
             removed = array.values[index]
+            comments = _collect_comments(removed)
             del array.values[index]
-            if array.values and index == len(array.values) and array.trailing_comma is None:
+            if array.values and index == len(array.values) and array.trailing_comma is None and not comments:
                 array.values[-1].wsc_after = _kept_comments(array.values[-1].wsc_after) + removed.wsc_after
             if not array.values:
                 array.trailing_comma = None
+            self._preserve_removed_comments(array, index, comments)
         del values[index]
         self.changed = True
 
@@ -263,7 +339,7 @@ class JsonSettings:
         key = keys[-1]
         if key not in data:
             self._add_field(data, model, key, desired.copy(), len(keys) - 1)
-            self.created_containers.add(json.dumps(list(keys)))
+            self.created_containers.setdefault(json.dumps(list(keys)), "array")
             return
         values = data[key]
         if not isinstance(values, list):
@@ -294,7 +370,7 @@ class JsonSettings:
             if self.strict:
                 check = json.loads(text, object_pairs_hook=_unique_object)
             else:
-                check = self.parser.loads(text, object_pairs_hook=_unique_object)
+                check = self.load_model(self.parser.loads(text, loader=self.model_loader()))
         except ValueError as error:
             raise BindingError("staged provider settings do not parse") from error
         if check != self.data:

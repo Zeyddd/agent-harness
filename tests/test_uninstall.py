@@ -312,7 +312,7 @@ class UninstallCliTests(unittest.TestCase):
 
         args = harness.argparse.Namespace(apply=True)
         with contextlib.redirect_stdout(io.StringIO()), \
-             patch.object(harness, "_remove_state_via_tombstone", side_effect=KeyboardInterrupt):
+             patch.object(harness, "_finish_state_cleanup", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 harness.do_uninstall(self.state, args)
 
@@ -325,8 +325,14 @@ class UninstallCliTests(unittest.TestCase):
         self.assertTrue((self.state / "bindings.json").is_file())
 
     def test_killed_uninstall_after_rename_blocks_install_and_finishes_on_retry(self):
+        claude_md = self.claude / "CLAUDE.md"
+        claude_md.write_text("# Mine\n", encoding="utf-8")
         self._write_bindings(guard=False)
         self._install()
+        claude_md.write_text(claude_md.read_text(encoding="utf-8").replace(
+            "<!-- END agent-harness personal policy -->",
+            "My kept edit\n<!-- END agent-harness personal policy -->",
+        ), encoding="utf-8")
         tombstone = harness._tombstone(self.state)
 
         args = harness.argparse.Namespace(apply=True)
@@ -336,6 +342,7 @@ class UninstallCliTests(unittest.TestCase):
                 harness.do_uninstall(self.state, args)
 
         self.assertTrue(tombstone.is_dir())
+        self.assertTrue((tombstone / harness.UNINSTALL_MARKER).is_file())
         self.assertFalse(self.state.exists())
 
         blocked = self._cli("install", "--checkout", str(ROOT))
@@ -344,7 +351,12 @@ class UninstallCliTests(unittest.TestCase):
 
         preview = self._cli("uninstall")
         self.assertEqual(preview.returncode, 0, preview.stderr)
-        self.assertTrue(_parse_first_json(preview.stdout)["interrupted_uninstall"])
+        preview_report = _parse_first_json(preview.stdout)
+        self.assertTrue(preview_report["interrupted_uninstall"])
+        self.assertTrue(
+            any(item["path"] == str(claude_md) and "BEGIN agent-harness" in item["entry"] for item in preview_report["kept"]),
+            preview_report["kept"],
+        )
         self.assertTrue(tombstone.is_dir())
 
         retry = self._cli("uninstall", "--apply")
@@ -352,6 +364,10 @@ class UninstallCliTests(unittest.TestCase):
         self.assertFalse(tombstone.exists())
         self.assertTrue((self.state / "bindings.json").is_file())
         self.assertFalse((self.state / "installation.json").exists())
+        self.assertFalse((self.state / harness.UNINSTALL_MARKER).exists())
+        self.assertIn("My kept edit", claude_md.read_text(encoding="utf-8"))
+        self.assertIn("Kept because you changed it:", retry.stdout)
+        self.assertIn(str(claude_md), retry.stdout)
 
     def test_interrupted_install_recovers_then_uninstalls(self):
         (self.claude / "CLAUDE.md").write_text("# Original\n", encoding="utf-8")
@@ -490,6 +506,334 @@ class UninstallCliTests(unittest.TestCase):
         self.assertIn("// user comment", after)
         self.assertIn('"theme": "dark"', after)
         self.assertNotIn("agent-harness-tools", after)
+
+    def test_edit_inside_linked_skill_and_added_release_file_are_kept_and_reported(self):
+        self._write_bindings(delivery="link", guard=False)
+        self._install()
+        installation = json.loads((self.state / "installation.json").read_text(encoding="utf-8"))
+        rev = installation["revision"]
+        linked_skill = self.claude / "skills" / "poteto-mode" / "SKILL.md"
+        edited = linked_skill.read_text(encoding="utf-8") + "\nMy personal edit.\n"
+        linked_skill.write_text(edited, encoding="utf-8")
+        release_skill = self.state / "releases" / rev / "skills" / "poteto-mode" / "SKILL.md"
+        extra_file = self.state / "releases" / rev / "notes.txt"
+        extra_file.write_text("personal note\n", encoding="utf-8")
+
+        preview = self._cli("uninstall")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        preview_kept = {item["path"] for item in _parse_first_json(preview.stdout)["kept"]}
+        self.assertIn(str(release_skill), preview_kept)
+        self.assertIn(str(extra_file), preview_kept)
+
+        applied = self._cli("uninstall", "--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertTrue(self.state.exists())
+        self.assertEqual(release_skill.read_text(encoding="utf-8"), edited)
+        self.assertEqual(extra_file.read_text(encoding="utf-8"), "personal note\n")
+        self.assertIn(str(release_skill), applied.stdout)
+        self.assertIn(str(extra_file), applied.stdout)
+
+        # A second uninstall with no installation.json deletes nothing.
+        second = self._cli("uninstall", "--apply")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(release_skill.read_text(encoding="utf-8"), edited)
+        self.assertEqual(extra_file.read_text(encoding="utf-8"), "personal note\n")
+
+    def test_unverifiable_release_keeps_release_directory_and_reports_it(self):
+        self._write_bindings(delivery="link", guard=False)
+        self._install()
+        inst_path = self.state / "installation.json"
+        installation = json.loads(inst_path.read_text(encoding="utf-8"))
+        rev = installation["revision"]
+        installation["checkout"] = str(self.root / "missing-checkout")
+        inst_path.write_text(json.dumps(installation, indent=2) + "\n", encoding="utf-8")
+        rel_dir = self.state / "releases" / rev
+        sentinel = rel_dir / "skills" / "poteto-mode" / "SKILL.md"
+        before = sentinel.read_text(encoding="utf-8")
+
+        applied = self._cli("uninstall", "--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertEqual(sentinel.read_text(encoding="utf-8"), before)
+        self.assertTrue(any(item["path"] == str(rel_dir) for item in _parse_first_json(applied.stdout)["kept"]))
+
+    def test_preexisting_guard_rules_and_antigravity_entry_survive_uninstall(self):
+        settings = self.claude / "settings.json"
+        settings.write_text(json.dumps({
+            "theme": "dark",
+            "permissions": {"deny": ["Bash(git push *--force*)"]},
+        }, indent=2) + "\n", encoding="utf-8")
+        ag_hooks = self.gemini / "config" / "hooks.json"
+        ag_hooks.parent.mkdir(parents=True, exist_ok=True)
+        ag_hooks.write_text('{"agent-harness-guard":{"PreToolUse":[]}}\n', encoding="utf-8")
+        self._write_bindings(guard=True)
+        self._install()
+
+        applied = self._cli("uninstall", "--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        after_claude = json.loads(settings.read_text(encoding="utf-8"))
+        self.assertEqual(after_claude["permissions"]["deny"], ["Bash(git push *--force*)"])
+        after_ag = json.loads(ag_hooks.read_text(encoding="utf-8"))
+        self.assertEqual(after_ag, {"agent-harness-guard": {"PreToolUse": []}})
+        kept = _parse_first_json(applied.stdout)["kept"]
+        self.assertTrue(any(item["path"] == str(settings) and "permissions.deny" in item["entry"] for item in kept), kept)
+        self.assertTrue(any(item["path"] == str(ag_hooks) and "agent-harness-guard" in item["entry"] for item in kept), kept)
+
+    def test_active_replaced_with_user_file_survives_first_and_second_uninstall(self):
+        self._write_bindings(guard=False)
+        self._install()
+        active = self.state / "active"
+        tx._remove_entry(active)
+        active.write_text("personal content\n", encoding="utf-8")
+
+        first = self._cli("uninstall", "--apply")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertTrue(active.is_file())
+        self.assertEqual(active.read_text(encoding="utf-8"), "personal content\n")
+        self.assertIn(str(active), first.stdout)
+
+        second = self._cli("uninstall", "--apply")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertTrue(active.is_file())
+        self.assertEqual(active.read_text(encoding="utf-8"), "personal content\n")
+        self.assertIn("nothing was deleted", second.stdout)
+
+    def test_unmarked_tombstone_refuses_and_deletes_nothing(self):
+        self._write_bindings(guard=False)
+        self._install()
+        tombstone = harness._tombstone(self.state)
+        personal = tombstone / "releases" / "personal.txt"
+        personal.parent.mkdir(parents=True)
+        personal.write_text("keep me\n", encoding="utf-8")
+
+        result = self._cli("uninstall", "--apply")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("marker", result.stderr)
+        self.assertEqual(personal.read_text(encoding="utf-8"), "keep me\n")
+        self.assertTrue((self.state / "installation.json").is_file())
+
+    def test_jsonc_comments_next_to_removed_fields_survive(self):
+        mcp = self.gemini / "config" / "mcp_config.jsonc"
+        mcp.parent.mkdir(parents=True, exist_ok=True)
+        mcp.write_text(
+            '{\n  "mcpServers": {\n    "mine": {"serverUrl": "https://mine.example"} // keep inline\n  }\n}\n',
+            encoding="utf-8",
+        )
+        self._write_bindings(guard=False, routes=[{
+            "id": "antigravity-native",
+            "provider": "antigravity",
+            "tool_settings": str(mcp),
+        }])
+        self._install()
+        text = mcp.read_text(encoding="utf-8")
+        self.assertIn("context7", text)
+        text = text.replace('"context7":', '// before managed\n    "context7":')
+        mcp.write_text(text, encoding="utf-8")
+
+        applied = self._cli("uninstall", "--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        after = mcp.read_text(encoding="utf-8")
+        self.assertIn("// keep inline", after)
+        self.assertIn("// before managed", after)
+        self.assertIn('"mine"', after)
+        self.assertNotIn('"context7"', after)
+
+    def test_jsonc_crlf_and_windows_x64_python_path_roundtrip(self):
+        from adapters.settings import JsonSettings
+
+        jsonc = self.claude / "settings.jsonc"
+        raw = '{\r\n  "theme": "dark"\r\n}\r\n'
+        editor = JsonSettings(raw, jsonc)
+        cmd = r"'C:\hostedtoolcache\windows\Python\3.12.10\x64\python.exe' 'D:\a\state\active\scripts\hooks\compact_decisions.py'"
+        editor.array(("hooks", "SessionStart"), [{"matcher": "compact", "hooks": [{"type": "command", "command": cmd, "timeout": 10}]}])
+        rendered = editor.render()
+        self.assertIn("x64", rendered)
+        # Re-open and remove cleanly.
+        editor2 = JsonSettings(rendered, jsonc)
+        editor2.remove_item(("hooks", "SessionStart"), 0)
+        editor2.remove(("hooks", "SessionStart"))
+        editor2.remove(("hooks",))
+        self.assertEqual(json.loads(editor2.render()), {"theme": "dark"})
+
+    def test_remove_provider_reinstall_then_uninstall_leaves_no_residue(self):
+        self._write_bindings(guard=True)
+        self._install()
+        self.assertTrue((self.gemini / "AGENTS.md").is_file())
+        self.assertTrue((self.gemini / "config" / "mcp_config.json").is_file())
+        self.assertTrue((self.gemini / "config" / "hooks.json").is_file())
+
+        bindings = json.loads((self.state / "bindings.json").read_text(encoding="utf-8"))
+        bindings["routes"] = [r for r in bindings["routes"] if r["provider"] != "antigravity"]
+        (self.state / "bindings.json").write_text(json.dumps(bindings, indent=2) + "\n", encoding="utf-8")
+        self._install()
+
+        applied = self._cli("uninstall", "--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertFalse((self.gemini / "AGENTS.md").exists())
+        self.assertFalse((self.gemini / "config" / "mcp_config.json").exists())
+        self.assertFalse((self.gemini / "config" / "hooks.json").exists())
+        self.assertFalse((self.gemini / "config").exists())
+
+    def test_customized_hook_custom_hook_and_personal_skill_are_all_reported(self):
+        settings = self.claude / "settings.json"
+        settings.write_text('{\n  "theme": "dark"\n}\n', encoding="utf-8")
+        self._write_bindings(guard=True)
+        self._install()
+
+        data = json.loads(settings.read_text(encoding="utf-8"))
+        data["hooks"]["PreToolUse"][0]["matcher"] = "Bash"
+        data["hooks"]["SessionStart"].append({"matcher": "custom", "hooks": [{"type": "command", "command": "echo hi"}]})
+        settings.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        personal_skill = self.claude / "skills" / "my-personal-skill"
+        personal_skill.mkdir(parents=True)
+        (personal_skill / "SKILL.md").write_text("# Personal\n", encoding="utf-8")
+
+        self._install()
+        applied = self._cli("uninstall", "--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        kept = _parse_first_json(applied.stdout)["kept"]
+        self.assertTrue(any(item["path"] == str(settings) and "hooks.PreToolUse" in item["entry"] for item in kept), kept)
+        self.assertTrue(any(item["path"] == str(settings) and "hooks.SessionStart" in item["entry"] for item in kept), kept)
+        self.assertTrue(any(item["path"] == str(personal_skill) for item in kept), kept)
+        after = json.loads(settings.read_text(encoding="utf-8"))
+        self.assertEqual(after["hooks"]["PreToolUse"][0]["matcher"], "Bash")
+        self.assertTrue(any(e["matcher"] == "custom" for e in after["hooks"]["SessionStart"]))
+        self.assertTrue((personal_skill / "SKILL.md").is_file())
+
+    def test_container_type_change_is_kept_and_reported(self):
+        settings = self.claude / "settings.json"
+        settings.write_text('{\n  "theme": "dark"\n}\n', encoding="utf-8")
+        self._write_bindings(guard=False)
+        self._install()
+
+        data = json.loads(settings.read_text(encoding="utf-8"))
+        data["hooks"]["SessionStart"] = {}
+        settings.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+        applied = self._cli("uninstall", "--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        after = json.loads(settings.read_text(encoding="utf-8"))
+        self.assertEqual(after, {"theme": "dark", "hooks": {"SessionStart": {}}})
+        kept = _parse_first_json(applied.stdout)["kept"]
+        self.assertTrue(any(item["path"] == str(settings) and "hooks.SessionStart" in item["entry"] for item in kept), kept)
+
+    def test_older_record_without_creation_or_origin_metadata_is_conservative_and_reports(self):
+        settings = self.claude / "settings.json"
+        settings.write_text(json.dumps({
+            "theme": "dark",
+            "permissions": {"deny": ["Bash(git push *--force*)"]},
+        }, indent=2) + "\n", encoding="utf-8")
+        self._write_bindings(guard=True)
+        self._install()
+
+        inst_path = self.state / "installation.json"
+        installation = json.loads(inst_path.read_text(encoding="utf-8"))
+        installation.pop("created_dirs", None)
+        for rec in installation["owned"].values():
+            if "claims" in rec:
+                for key in ("created", "containers", "preexisting_items", "added_enforced", "required_origins"):
+                    rec["claims"].pop(key, None)
+        inst_path.write_text(json.dumps(installation, indent=2) + "\n", encoding="utf-8")
+
+        applied = self._cli("uninstall", "--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        report = _parse_first_json(applied.stdout)
+        self.assertTrue(report["notes"])
+        after = json.loads(settings.read_text(encoding="utf-8"))
+        self.assertIn("Bash(git push *--force*)", after["permissions"]["deny"])
+        self.assertTrue(any(item["path"] == str(settings) and "permissions.deny" in item["entry"] for item in report["kept"]), report["kept"])
+        # Empty created files from older record remain and are listed.
+        self.assertTrue((self.codex / "AGENTS.md").exists())
+        self.assertTrue(any(item["path"] == str(self.codex / "AGENTS.md") for item in report["kept"]), report["kept"])
+
+    def test_interrupted_first_install_recovers_and_removes_created_dirs(self):
+        self._write_bindings(guard=False)
+        env = dict(self.env)
+        script = "\n".join([
+            "import os, sys",
+            f"sys.path.insert(0, {str(ROOT / 'scripts')!r})",
+            "import harness, transactions as tx",
+            "orig = tx.write",
+            "count = [0]",
+            "def boom(path, value, **kw):",
+            "    res = orig(path, value, **kw)",
+            "    count[0] += 1",
+            "    if count[0] >= 3 and 'skills' in str(path):",
+            "        os._exit(137)",
+            "    return res",
+            "tx.write = boom",
+            f"sys.exit(harness.main(['--state-dir', {str(self.state)!r}, 'install', '--checkout', {str(ROOT)!r}, '--apply']))",
+        ])
+        proc = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 137, proc.stderr + proc.stdout)
+        self.assertTrue((self.state / "pending.json").is_file())
+        journal = json.loads((self.state / "pending.json").read_text(encoding="utf-8"))
+        self.assertTrue(journal.get("created_dirs"), journal.keys())
+        self.assertFalse((self.state / "installation.json").exists())
+
+        applied = self._cli("uninstall", "--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertIn("Recovered an interrupted installation.", applied.stdout)
+        self.assertFalse((self.claude / "skills").exists())
+        self.assertFalse((self.claude / "agents").exists())
+        self.assertFalse((self.home / ".agents" / "skills").exists())
+        self.assertFalse((self.gemini / "config" / "skills").exists())
+
+    def test_installer_deps_only_setup_without_pythonpath_prints_reinstall_step(self):
+        import shutil
+        import venv
+        import json5
+
+        settings = self.claude / "settings.json"
+        settings.write_text('{\n  "theme": "dark"\n}\n', encoding="utf-8")
+        self._write_bindings(guard=False)
+        deps_target = self.state / "installer-deps"
+        deps_target.mkdir(parents=True, exist_ok=True)
+        src_dir = Path(json5.__file__).resolve().parent.parent
+        shutil.copytree(src_dir / "json5", deps_target / "json5")
+        for pkg in ("sly", "regex"):
+            if (src_dir / pkg).exists():
+                shutil.copytree(src_dir / pkg, deps_target / pkg)
+        for pattern in ("json_five-*.dist-info", "sly-*.dist-info", "regex-*.dist-info"):
+            for dist in src_dir.glob(pattern):
+                shutil.copytree(dist, deps_target / dist.name)
+
+        venv_dir = self.root / "clean-venv"
+        venv.create(venv_dir, with_pip=False)
+        clean_python = str(venv_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+        clean_env = {k: v for k, v in self.env.items() if k != "PYTHONPATH"}
+        probe = subprocess.run(
+            [clean_python, "-c", "import json5"], env=clean_env, capture_output=True, text=True, check=False,
+        )
+        self.assertNotEqual(probe.returncode, 0, "clean venv unexpectedly has global json5")
+
+        inst1 = subprocess.run(
+            [clean_python, str(ROOT / "scripts" / "harness.py"), "--state-dir", str(self.state),
+             "install", "--checkout", str(ROOT), "--apply"],
+            env=clean_env, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(inst1.returncode, 0, inst1.stderr + inst1.stdout)
+
+        uninst = subprocess.run(
+            [clean_python, str(ROOT / "scripts" / "harness.py"), "--state-dir", str(self.state),
+             "uninstall", "--apply"],
+            env=clean_env, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(uninst.returncode, 0, uninst.stderr + uninst.stdout)
+        self.assertFalse(deps_target.exists())
+        report = _parse_first_json(uninst.stdout)
+        self.assertTrue(
+            any("requirements-jsonc.txt" in step and "installer-deps" in step for step in report["next_steps"]),
+            report["next_steps"],
+        )
+
+        # Next install fails with parser guidance until installer-deps is restored.
+        inst2 = subprocess.run(
+            [clean_python, str(ROOT / "scripts" / "harness.py"), "--state-dir", str(self.state),
+             "install", "--checkout", str(ROOT), "--apply"],
+            env=clean_env, capture_output=True, text=True, check=False,
+        )
+        self.assertNotEqual(inst2.returncode, 0)
+        self.assertIn("requirements-jsonc.txt", inst2.stderr)
 
 
 if __name__ == "__main__":

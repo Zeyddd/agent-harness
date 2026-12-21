@@ -8,17 +8,19 @@ import json
 import os
 import platform
 import re
+import secrets
 import shutil
 import shlex
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 
 import catalogue
 from transactions import (
     PRIVATE_DIR_MODE, Conflict, _remove_entry, commit, differences, history, is_link,
-    load_json, locked, previous_revision, recover, remove_empty_dirs, snapshot, staging_dir,
+    load_json, locked, previous_revision, recover, remove_empty_dirs, save_json, snapshot, staging_dir,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -139,7 +141,9 @@ def _install_revision(
     with staging_dir(state, "stage-") as tmp:
         staged = extract_revision(checkout, revision, tmp)
         previous = installation.get("owned", {})
-        mutations = plan(staged, config, state, previous, live_root=live_root)
+        retired = installation.get("retired_evidence", {})
+        plan_previous = {**retired, **previous} if retired else previous
+        mutations = plan(staged, config, state, plan_previous, live_root=live_root)
         changes = differences(mutations, previous)
         affected = {route for change in changes.values() for route in change["routes"]}
         notes = [note for mutation in mutations for note in mutation.notes]
@@ -326,7 +330,8 @@ def do_restore(state: Path, args: argparse.Namespace) -> None:
 
 
 TOMBSTONE_SUFFIX = ".removing"
-HARNESS_STATE_FILES = ("active", "installation.json", "pending.json", "installer.lock")
+UNINSTALL_MARKER = ".uninstall-marker.json"
+HARNESS_STATE_FILES = ("active", "installation.json", "pending.json", "installer.lock", UNINSTALL_MARKER)
 HARNESS_STATE_DIRS = ("releases", "installer-deps")
 HARNESS_OWNED_SUBDIRS = ("claude-plugins", "git-hooks", "instructions")
 USER_STATE_REASONS = {
@@ -339,12 +344,37 @@ def _tombstone(state: Path) -> Path:
     return state.with_name(f"{state.name}{TOMBSTONE_SUFFIX}")
 
 
+def _valid_marker(tombstone: Path, state: Path) -> dict | None:
+    if is_link(tombstone) or not tombstone.is_dir():
+        return None
+    marker_path = tombstone / UNINSTALL_MARKER
+    if is_link(marker_path) or not marker_path.is_file():
+        return None
+    try:
+        marker = load_json(marker_path)
+    except (OSError, ValueError):
+        return None
+    if (
+        not isinstance(marker, dict)
+        or marker.get("version") != 1
+        or marker.get("state") != str(state)
+        or not isinstance(marker.get("tx_id"), str)
+        or not marker["tx_id"]
+    ):
+        return None
+    return marker
+
+
 def _check_no_tombstone(state: Path) -> None:
     tombstone = _tombstone(state)
     if tombstone.exists() or is_link(tombstone):
+        if _valid_marker(tombstone, state) is not None:
+            raise Conflict(
+                f"An interrupted uninstall left {tombstone}. "
+                f"Run harness.py --state-dir {shlex.quote(str(state))} uninstall --apply to finish it before continuing."
+            )
         raise Conflict(
-            f"An interrupted uninstall left {tombstone}. "
-            f"Run harness.py --state-dir {shlex.quote(str(state))} uninstall --apply to finish it before continuing."
+            f"{tombstone} exists without a valid uninstall marker; inspect and handle it manually before continuing."
         )
 
 
@@ -353,6 +383,137 @@ def _how_to_delete(path: Path) -> str:
         return f'Remove-Item -LiteralPath "{path}"'
     flag = "-r " if path.is_dir() and not is_link(path) else ""
     return f"rm {flag}{shlex.quote(str(path))}"
+
+
+def _deps_reinstall_command(state: Path) -> str:
+    deps = state / "installer-deps"
+    if os.name == "nt":
+        return f'python -m pip install --target "{deps}" -r adapters/requirements-jsonc.txt'
+    return f"python3 -m pip install --target {shlex.quote(str(deps))} -r adapters/requirements-jsonc.txt"
+
+
+def _archive_entries(checkout: Path, revision: str) -> dict[str, tuple[str, bytes | str]] | None:
+    if not checkout.is_dir() or resolve_commit(checkout, revision) is None:
+        return None
+    try:
+        with tempfile.TemporaryFile() as buffer:
+            result = subprocess.run(
+                ["git", "-C", str(checkout), "archive", "--format=tar", revision, *LIVE_PATHS],
+                stdout=buffer, stderr=subprocess.DEVNULL, check=False,
+            )
+            if result.returncode != 0:
+                return None
+            buffer.seek(0)
+            entries: dict[str, tuple[str, bytes | str]] = {}
+            with tarfile.open(fileobj=buffer, mode="r:") as source:
+                for member in source:
+                    name = member.name.strip("/")
+                    if not name:
+                        continue
+                    if member.isdir():
+                        entries[name] = ("dir", "")
+                    elif member.issym():
+                        target = member.linkname.replace("/", os.sep) if os.name == "nt" else member.linkname
+                        entries[name] = ("link", target)
+                    elif member.isfile():
+                        stream = source.extractfile(member)
+                        if stream is None:
+                            return None
+                        entries[name] = ("file", stream.read())
+                    else:
+                        return None
+            return entries
+    except (OSError, tarfile.TarError):
+        return None
+
+
+def _inspect_release_dir(
+    checkout: Path | None, rev_dir: Path, display_root: Path,
+) -> tuple[list[Path], list[dict[str, str]]]:
+    if is_link(rev_dir) or not rev_dir.is_dir():
+        return [], [{"path": str(display_root), "entry": "release", "reason": "not a regular release directory"}]
+    if not REVISION.fullmatch(rev_dir.name):
+        return [], [{"path": str(display_root), "entry": "release", "reason": "not a harness release directory"}]
+    if ROOT == rev_dir:
+        return [], [{
+            "path": str(display_root),
+            "entry": "release",
+            "reason": "currently running from this release; re-run uninstall from the checkout",
+        }]
+    expected = _archive_entries(checkout, rev_dir.name) if checkout is not None else None
+    if expected is None:
+        return [], [{
+            "path": str(display_root),
+            "entry": "release",
+            "reason": "cannot verify release contents against git revision",
+        }]
+    removable: list[Path] = []
+    kept: list[dict[str, str]] = []
+    for current, dirs, files in os.walk(rev_dir, followlinks=False):
+        cur = Path(current)
+        keep_dirs: list[str] = []
+        for name in sorted(dirs):
+            path = cur / name
+            if is_link(path):
+                rel = path.relative_to(rev_dir).as_posix()
+                exp = expected.get(rel)
+                if exp is not None and exp[0] == "link" and os.readlink(path) == exp[1]:
+                    removable.append(path)
+                else:
+                    kept.append({
+                        "path": str(display_root / rel),
+                        "entry": "link",
+                        "reason": "added inside release folder" if exp is None else "changed since install",
+                    })
+            else:
+                keep_dirs.append(name)
+        dirs[:] = keep_dirs
+        for name in sorted(files):
+            path = cur / name
+            rel_path = path.relative_to(rev_dir)
+            rel = rel_path.as_posix()
+            if "__pycache__" in rel_path.parts and path.suffix in (".pyc", ".pyo") and not is_link(path):
+                removable.append(path)
+                continue
+            exp = expected.get(rel)
+            if exp is None:
+                kept.append({"path": str(display_root / rel), "entry": "file", "reason": "added inside release folder"})
+                continue
+            if is_link(path):
+                if exp[0] == "link" and os.readlink(path) == exp[1]:
+                    removable.append(path)
+                else:
+                    kept.append({"path": str(display_root / rel), "entry": "link", "reason": "changed since install"})
+                continue
+            if path.is_file() and exp[0] == "file":
+                try:
+                    same = path.read_bytes() == exp[1]
+                except OSError:
+                    same = False
+                if same:
+                    removable.append(path)
+                else:
+                    kept.append({"path": str(display_root / rel), "entry": "file", "reason": "changed since install"})
+                continue
+            kept.append({"path": str(display_root / rel), "entry": "file", "reason": "changed since install"})
+    return removable, kept
+
+
+def _inspect_releases(
+    checkout: Path | None, releases_dir: Path, display_root: Path,
+) -> tuple[list[Path], list[dict[str, str]], list[Path]]:
+    if is_link(releases_dir) or not releases_dir.is_dir():
+        return [], [], []
+    removable: list[Path] = []
+    kept: list[dict[str, str]] = []
+    checked_dirs: list[Path] = []
+    for entry in sorted(releases_dir.iterdir(), key=lambda p: p.name):
+        rem, entry_kept = _inspect_release_dir(checkout, entry, display_root / entry.name)
+        removable.extend(rem)
+        kept.extend(entry_kept)
+        if not is_link(entry) and entry.is_dir():
+            checked_dirs.append(entry)
+    return removable, kept, checked_dirs
 
 
 def _state_items_to_remove(folder: Path, *, kept_active: bool = False) -> list[str]:
@@ -403,6 +564,29 @@ def _kept_state_files(
     return kept
 
 
+def _kept_in_created_dirs(
+    planned_dirs: list[str], known_removing: set[Path], already_kept: list[dict[str, str]],
+) -> list[dict[str, str]]:
+    dir_set = {Path(d) for d in planned_dirs}
+    kept_paths = {Path(item["path"]) for item in already_kept}
+    found: list[dict[str, str]] = []
+    for folder in sorted(dir_set, key=lambda p: str(p)):
+        if is_link(folder) or not folder.is_dir():
+            continue
+        for child in sorted(folder.iterdir(), key=lambda p: p.name):
+            if child in dir_set or child in kept_paths or child in known_removing:
+                continue
+            if child.is_dir() and not is_link(child):
+                leaf_items = [p for p in child.rglob("*") if not p.is_dir() or is_link(p)]
+                if leaf_items and all(p in known_removing for p in leaf_items):
+                    continue
+                kind = "directory"
+            else:
+                kind = "file"
+            found.append({"path": str(child), "entry": kind, "reason": "added inside harness-created directory"})
+    return found
+
+
 def _remove_empty_tree_safe(root: Path) -> None:
     if is_link(root) or not root.is_dir():
         return
@@ -418,124 +602,155 @@ def _remove_empty_tree_safe(root: Path) -> None:
         pass
 
 
-def _cleanup_state_dir(folder: Path, *, kept_active: bool = False) -> None:
-    active = folder / "active"
-    if not kept_active and (active.exists() or is_link(active)):
-        _remove_entry(active)
-    for name in HARNESS_STATE_DIRS:
-        entry = folder / name
-        if entry.is_dir() and not is_link(entry):
-            shutil.rmtree(entry)
-    for name in HARNESS_OWNED_SUBDIRS:
-        entry = folder / name
-        if entry.is_dir() and not is_link(entry):
-            _remove_empty_tree_safe(entry)
-    for name in ("installation.json", "pending.json", "installer.lock"):
-        entry = folder / name
-        if entry.exists() or is_link(entry):
-            entry.unlink(missing_ok=True)
+def _merge_kept(base: list[dict[str, str]], extra: list[dict[str, str]]) -> list[dict[str, str]]:
+    result = list(base)
+    seen = {(item["path"], item["entry"]) for item in result}
+    for item in extra:
+        key = (item["path"], item["entry"])
+        if key not in seen:
+            seen.add(key)
+            result.append(item)
+    return result
 
 
 def _print_kept(kept: list[dict[str, str]], kept_state: list[dict[str, str]]) -> None:
     for item in kept:
-        print(f"Kept because you changed it: {item['path']} ({item['entry']}: {item['reason']})")
+        reason = item["reason"]
+        if reason.startswith(("existed before install", "enforced ", "empty file kept", "container type unknown")):
+            print(f"Kept: {item['path']} ({item['entry']}: {reason})")
+        elif reason.startswith(("added inside", "cannot verify release")):
+            print(f"Kept: {item['path']} ({item['entry']}: {reason})")
+        else:
+            print(f"Kept because you changed it: {item['path']} ({item['entry']}: {reason})")
     for item in kept_state:
         print(f"Kept user file: {item['path']} ({item['reason']}). To delete: {item['how_to_delete']}")
 
 
-def _remove_state_via_tombstone(state: Path, tombstone: Path, *, kept_active: bool = False) -> None:
-    os.replace(state, tombstone)
-    _cleanup_state_dir(tombstone, kept_active=kept_active)
-    if any(tombstone.iterdir()):
-        if state.exists() or is_link(state):
-            raise Conflict(f"Both {state} and {tombstone} exist; kept user files remain in {tombstone}.")
-        os.replace(tombstone, state)
-    else:
-        tombstone.rmdir()
+def _print_next_steps(next_steps: list[str]) -> None:
+    for step in next_steps:
+        print(f"Note: {step}")
 
 
-def _finish_tombstone(state: Path, tombstone: Path, apply: bool) -> None:
-    if is_link(tombstone) or not tombstone.is_dir():
-        raise Conflict(f"Unexpected non-directory at {tombstone}; inspect and remove it manually.")
-    installation = load_json(tombstone / "installation.json", {})
-    if not isinstance(installation, dict):
-        installation = {}
-    owned = installation.get("owned", {})
-    kept_active = False
-    active_record = owned.get(str(state / "active")) or owned.get(str(tombstone / "active"))
-    active_path = tombstone / "active"
-    if active_record and (active_path.exists() or is_link(active_path)):
+def _cleanup_state_dir(tombstone: Path, state: Path, marker: dict) -> list[dict[str, str]]:
+    extra_kept: list[dict[str, str]] = []
+    active = tombstone / "active"
+    if marker.get("remove_active") and (active.exists() or is_link(active)):
+        expected_active = marker.get("active_expected")
         try:
-            kept_active = snapshot(active_path) != active_record.get("current")
+            matches = expected_active is None or snapshot(active) == expected_active
         except Conflict:
-            kept_active = True
-    planned_dirs = [
-        d for d in installation.get("created_dirs", [])
-        if Path(d).is_dir() and not is_link(Path(d))
-        and not (Path(d) == state or Path(d).is_relative_to(state)
-                 or Path(d) == tombstone or Path(d).is_relative_to(tombstone))
-    ]
-    state_items = _state_items_to_remove(tombstone, kept_active=kept_active)
-    kept_state = _kept_state_files(tombstone, state, kept_active=kept_active)
-    print(json.dumps({
-        "interrupted_uninstall": True,
-        "tombstone": str(tombstone),
-        "planned_dirs": planned_dirs,
-        "state_items": state_items,
-        "kept_state_files": kept_state,
-        "apply_requested": apply,
-    }, indent=2))
-    if not apply:
-        print("An interrupted uninstall is pending; re-run with --apply to finish it.")
-        _print_kept([], kept_state)
-        return
-    if (tombstone / "pending.json").exists():
-        raise Conflict(f"{tombstone / 'pending.json'} exists inside an interrupted uninstall; inspect it before continuing.")
-    remove_empty_dirs(planned_dirs, exclude=(state, tombstone))
-    _cleanup_state_dir(tombstone, kept_active=kept_active)
+            matches = False
+        if matches:
+            _remove_entry(active)
+        else:
+            extra_kept.append({"path": str(state / "active"), "entry": "file", "reason": "changed since install"})
+    if marker.get("remove_releases"):
+        checkout = Path(marker["checkout"]) if marker.get("checkout") else None
+        removable, release_kept, checked_dirs = _inspect_releases(
+            checkout, tombstone / "releases", state / "releases",
+        )
+        for path in removable:
+            _remove_entry(path)
+        for rev_dir in checked_dirs:
+            _remove_empty_tree_safe(rev_dir)
+        _remove_empty_tree_safe(tombstone / "releases")
+        extra_kept.extend(release_kept)
+    for name in marker.get("remove_dirs", []):
+        if name == "releases":
+            continue
+        entry = tombstone / name
+        if entry.is_dir() and not is_link(entry):
+            shutil.rmtree(entry)
+    for name in HARNESS_OWNED_SUBDIRS:
+        entry = tombstone / name
+        if entry.is_dir() and not is_link(entry):
+            _remove_empty_tree_safe(entry)
+    for name in ("installation.json", "pending.json", "installer.lock", UNINSTALL_MARKER):
+        entry = tombstone / name
+        if entry.exists() or is_link(entry):
+            entry.unlink(missing_ok=True)
+    return extra_kept
+
+
+def _finish_state_cleanup(state: Path, tombstone: Path, marker: dict) -> list[dict[str, str]]:
+    """Single state-cleanup path for both normal uninstall and interrupted-tombstone retry."""
+    if not (tombstone.exists() or is_link(tombstone)):
+        os.replace(state, tombstone)
+    remove_empty_dirs(marker.get("planned_dirs", []), exclude=(state, tombstone))
+    extra_kept = _cleanup_state_dir(tombstone, state, marker)
+    final_kept = _merge_kept(marker.get("kept", []), extra_kept)
     if any(tombstone.iterdir()):
         if state.exists() or is_link(state):
             raise Conflict(f"Both {state} and {tombstone} exist; kept user files remain in {tombstone}.")
         os.replace(tombstone, state)
     else:
         tombstone.rmdir()
-    print(json.dumps({"applied": True, "finished_tombstone": str(tombstone)}))
-    _print_kept([], kept_state)
+    return final_kept
 
 
 def do_uninstall(state: Path, args: argparse.Namespace) -> None:
     tombstone = _tombstone(state)
     if tombstone.exists() or is_link(tombstone):
-        _finish_tombstone(state, tombstone, args.apply)
+        marker = _valid_marker(tombstone, state)
+        if marker is None:
+            raise Conflict(
+                f"{tombstone} exists without a valid uninstall marker; nothing was deleted. "
+                "Inspect and handle it manually."
+            )
+        if state.exists() or is_link(state):
+            raise Conflict(
+                f"Both {state} and {tombstone} exist; nothing was deleted. Inspect them before continuing."
+            )
+        kept = marker.get("kept", [])
+        kept_state = marker.get("kept_state_files", [])
+        next_steps = marker.get("next_steps", [])
+        print(json.dumps({
+            "interrupted_uninstall": True,
+            "tombstone": str(tombstone),
+            "planned_dirs": marker.get("planned_dirs", []),
+            "state_items": _state_items_to_remove(tombstone, kept_active=not marker.get("remove_active")),
+            "kept": kept,
+            "kept_state_files": kept_state,
+            "next_steps": next_steps,
+            "apply_requested": args.apply,
+        }, indent=2))
+        if not args.apply:
+            print("An interrupted uninstall is pending; re-run with --apply to finish it.")
+            _print_kept(kept, kept_state)
+            _print_next_steps(next_steps)
+            return
+        if (tombstone / "pending.json").exists():
+            raise Conflict(f"{tombstone / 'pending.json'} exists inside an interrupted uninstall; inspect it before continuing.")
+        final_kept = _finish_state_cleanup(state, tombstone, marker)
+        print(json.dumps({"applied": True, "finished_tombstone": str(tombstone)}))
+        _print_kept(final_kept, kept_state)
+        _print_next_steps(next_steps)
         return
     if not state.exists() and not is_link(state):
         print("Nothing to remove.")
         return
     if not (state / "installation.json").exists() and not (state / "pending.json").exists():
-        items = _state_items_to_remove(state)
-        kept_state = _kept_state_files(state, state)
-        if not items:
+        entries = sorted(p.name for p in state.iterdir()) if state.is_dir() and not is_link(state) else []
+        if not entries:
             print("Nothing to remove.")
-            _print_kept([], kept_state)
             return
         print(json.dumps({
             "planned_removals": [],
             "planned_updates": [],
             "planned_dirs": [],
-            "state_items": items,
+            "state_items": [],
             "kept": [],
-            "kept_state_files": kept_state,
+            "kept_state_files": [
+                {"path": str(state / name), "reason": USER_STATE_REASONS.get(name, "no installation record; ownership unknown"),
+                 "how_to_delete": _how_to_delete(state / name)}
+                for name in entries
+            ],
             "apply_requested": args.apply,
         }, indent=2))
-        if not args.apply:
-            _print_kept([], kept_state)
-            return
-        _remove_state_via_tombstone(state, tombstone)
-        print(json.dumps({"applied": True}))
-        _print_kept([], kept_state)
+        print(f"Nothing to remove. No installation record found in {state}; nothing was deleted.")
         return
 
-    from adapters.bindings import kept_claims, plan
+    from adapters.bindings import plan
 
     with locked(state):
         if (state / "pending.json").exists():
@@ -544,7 +759,10 @@ def do_uninstall(state: Path, args: argparse.Namespace) -> None:
             if recover(state):
                 print("Recovered an interrupted installation.")
         installation = load_json(state / "installation.json", {})
-        previous = installation.get("owned", {})
+        if not installation:
+            print("Nothing to remove.")
+            return
+        previous = {**installation.get("retired_evidence", {}), **installation.get("owned", {})}
         kept: list[dict[str, str]] = []
         filtered_previous: dict[str, dict] = {}
         kept_paths: set[Path] = set()
@@ -567,7 +785,8 @@ def do_uninstall(state: Path, args: argparse.Namespace) -> None:
                 continue
             filtered_previous[location] = record
         mutations = plan(state, {"routes": []}, state, filtered_previous, prune_empty=True)
-        kept.extend(kept_claims(filtered_previous, mutations))
+        for mutation in mutations:
+            kept = _merge_kept(kept, list(mutation.kept))
         changes = differences(mutations, filtered_previous)
         planned_removals = [p for p, c in changes.items() if c["current"]["kind"] == "missing"]
         planned_updates = [p for p, c in changes.items() if c["current"]["kind"] != "missing"]
@@ -575,10 +794,31 @@ def do_uninstall(state: Path, args: argparse.Namespace) -> None:
             d for d in installation.get("created_dirs", [])
             if Path(d).is_dir() and not is_link(Path(d)) and not (Path(d) == state or Path(d).is_relative_to(state))
         ]
+        removing_set = {Path(p) for p in planned_removals} | {Path(p) for p in planned_updates}
+        kept = _merge_kept(kept, _kept_in_created_dirs(planned_dirs, removing_set, kept))
+        checkout_str = installation.get("checkout", "")
+        checkout = Path(checkout_str) if checkout_str else None
+        _, release_kept, _ = _inspect_releases(checkout, state / "releases", state / "releases")
+        kept = _merge_kept(kept, release_kept)
         kept_active = (state / "active") in kept_paths
         state_items = _state_items_to_remove(state, kept_active=kept_active)
-        removing_set = {Path(p) for p in planned_removals} | {Path(p) for p in planned_updates}
         kept_state = _kept_state_files(state, state, kept_active=kept_active, known_removing=removing_set)
+        next_steps: list[str] = []
+        deps_dir = state / "installer-deps"
+        remove_dirs: list[str] = []
+        if deps_dir.is_dir() and not is_link(deps_dir):
+            remove_dirs.append("installer-deps")
+            next_steps.append(
+                f"To reinstall later, first restore the JSONC parser: {_deps_reinstall_command(state)}"
+            )
+        notes: list[str] = []
+        if "created_dirs" not in installation or any(
+            "claims" in rec and "created" not in rec["claims"] for rec in previous.values()
+        ):
+            notes.append(
+                "This install record predates uninstall creation metadata; any empty files, containers or "
+                "folders it left behind were kept conservatively."
+            )
         print(json.dumps({
             "planned_removals": planned_removals,
             "planned_updates": planned_updates,
@@ -586,15 +826,20 @@ def do_uninstall(state: Path, args: argparse.Namespace) -> None:
             "state_items": state_items,
             "kept": kept,
             "kept_state_files": kept_state,
+            "next_steps": next_steps,
+            "notes": notes,
             "apply_requested": args.apply,
         }, indent=2))
         if not args.apply:
             _print_kept(kept, kept_state)
+            _print_next_steps(next_steps)
+            for note in notes:
+                print(f"Note: {note}")
             return
         kept_owned = {location: record for location, record in previous.items() if Path(location) in kept_paths}
         result = history(
             {**installation, "owned": filtered_previous}, changes,
-            checkout=installation.get("checkout", ""),
+            checkout=checkout_str,
             revision=installation.get("revision", ""),
             root=Path(installation.get("root") or state),
             routes={},
@@ -602,10 +847,33 @@ def do_uninstall(state: Path, args: argparse.Namespace) -> None:
         if kept_owned:
             result["owned"] = {**result["owned"], **kept_owned}
         commit(state, changes, result)
-        remove_empty_dirs(result.get("created_dirs", []), exclude=(state, tombstone))
-    _remove_state_via_tombstone(state, tombstone, kept_active=kept_active)
+        remaining_dirs = [
+            d for d in result.get("created_dirs", [])
+            if Path(d).is_dir() and not is_link(Path(d)) and not (Path(d) == state or Path(d).is_relative_to(state))
+        ]
+        remove_empty_dirs(remaining_dirs, exclude=(state, tombstone))
+        active_record = previous.get(str(state / "active"))
+        marker = {
+            "version": 1,
+            "tx_id": secrets.token_hex(6),
+            "state": str(state),
+            "checkout": checkout_str,
+            "kept": kept,
+            "kept_state_files": kept_state,
+            "next_steps": next_steps,
+            "remove_active": not kept_active and ((state / "active").exists() or is_link(state / "active")),
+            "active_expected": active_record["current"] if active_record else None,
+            "remove_dirs": remove_dirs,
+            "remove_releases": (state / "releases").is_dir() and not is_link(state / "releases"),
+            "planned_dirs": remaining_dirs,
+        }
+        save_json(state / UNINSTALL_MARKER, marker)
+    final_kept = _finish_state_cleanup(state, tombstone, marker)
     print(json.dumps({"applied": True}))
-    _print_kept(kept, kept_state)
+    _print_kept(final_kept, kept_state)
+    _print_next_steps(next_steps)
+    for note in notes:
+        print(f"Note: {note}")
 
 
 def safe_merge_command(state: Path, args: argparse.Namespace) -> int:

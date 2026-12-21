@@ -33,6 +33,11 @@ In `installation.json`, a shared file's entry under `owned` is:
 - Keys of `values` and `items` are `json.dumps(list_of_path_keys)`.
 - `blocks` maps the `BEGIN` marker line to the exact body text between the markers.
 - `released` lists claims the user took over (see below): values by their key as above, single array items as `item:<path key>:<json.dumps(item, sort_keys=True)>`, blocks as `block:<BEGIN marker>`.
+- `created` records whether the shared file was missing before the first install (`true` or `false`) so `uninstall` deletes it only when proven harness-created and empty.
+- `containers` maps each JSON container path created by the harness to its original type (`"object"` or `"array"`) so `uninstall` prunes only unchanged empty containers of the original type.
+- `required_origins` records whether a `required` value or block was absent before first claim (`{"added": true}`) or replaced a pre-existing value (`{"prior": ...}`) so `uninstall` removes only what the harness added and restores pre-existing values.
+- `preexisting_items` and `added_enforced` record which `enforced` array items already existed before the harness claimed them versus which the harness inserted, so `uninstall` (and upgrades that drop an enforced item) never delete pre-existing user rules.
+- Older install records that lack `created`, `containers`, `required_origins`, `preexisting_items`, or `added_enforced` are handled conservatively on `uninstall`: uncertain empty files, containers, and enforced entries are kept and listed.
 - Claims hold no `before` or `current` snapshots. Whole-file snapshots of shared files exist only temporarily in `pending.json` while an install or its recovery runs. `installation.json` records only `previous_revision` (the commit ID of the previous installed revision) so `restore` can reinstall it from git history.
 
 ## Rules on every install
@@ -81,7 +86,7 @@ Each shared-file change records the exact bytes it was planned from (or that the
 
 ## Retirement
 
-When a route stops binding a shared file, the installer removes its unchanged claims from that file (values, items, blocks) and drops the record. A shared file is never deleted.
+When a route stops binding a shared file, the installer removes its unchanged claims from that file (values, items, blocks) while restoring any pre-existing `required` value whose origin was recorded and keeping any pre-existing or unknown `enforced` array item. A shared file is never deleted on retirement during `install`; if the file still carries `created: true` or `containers` metadata, that metadata moves to `retired_evidence` in `installation.json` until `uninstall` runs (or the route is re-added) so retiring an app does not orphan harness-created files or empty containers.
 
 ## Stable release path
 

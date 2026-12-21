@@ -64,11 +64,12 @@ class Mutation:
     link: Path | None = None
     mode: int | None = None
     # Shared files: the bytes the change was planned from, the installer's claims (docs/ownership.md),
-    # the record format, and notes about settings that were not applied.
+    # the record format, notes about settings that were not applied, and entries kept during uninstall.
     basis: bytes | None = None
     claims: dict[str, Any] | None = None
     fmt: str | None = None
     notes: tuple[str, ...] = ()
+    kept: tuple[dict[str, str], ...] = ()
 
 
 def _absolute(value: Any, name: str) -> Path:
@@ -387,15 +388,41 @@ class _JsonClaims:
         self.editor = JsonSettings(self.live, path)
         self.prior_values: dict[str, Any] = dict(prior.get("values", {}))
         self.prior_items: dict[str, list[Any]] = {key: list(items) for key, items in prior.get("items", {}).items()}
-        self.prior_containers: set[str] = set(prior.get("containers", []))
-        self.created: bool = bool(prior.get("created")) if str(path) in previous else (self.basis is None)
+        self.prior_required: set[str] = set(prior.get("required", []))
+        self.prior_enforced: dict[str, list[Any]] = {key: list(items) for key, items in prior.get("enforced", {}).items()}
+        self.prior_preexisting_items: dict[str, list[Any]] = {
+            key: list(items) for key, items in prior.get("preexisting_items", {}).items()
+        }
+        self.prior_added_enforced: dict[str, list[Any]] = {
+            key: list(items) for key, items in prior.get("added_enforced", {}).items()
+        }
+        self.prior_required_origins: dict[str, Any] = dict(prior.get("required_origins", {}))
+        raw_containers = prior.get("containers", {})
+        if isinstance(raw_containers, dict):
+            self.prior_containers: dict[str, str | None] = dict(raw_containers)
+        else:
+            self.prior_containers = {key: None for key in raw_containers}
+        self.prior_has_created = "created" in prior
+        self.created: bool | None = (
+            bool(prior["created"]) if self.prior_has_created else (None if str(path) in previous else (self.basis is None))
+        )
         self.released = set(prior.get("released", []))
         self.values: dict[str, Any] = {}
         self.items: dict[str, list[Any]] = {}
         self.enforced: dict[str, list[Any]] = {}
+        self.preexisting_items: dict[str, list[Any]] = {}
+        self.added_enforced: dict[str, list[Any]] = {}
+        self.required_origins: dict[str, Any] = {}
         self.wanted: set[str] = set()
         self.required: set[str] = set()
         self.notes: list[str] = []
+        self.kept: list[dict[str, str]] = []
+        self._kept_keys: set[str] = set()
+
+    def _add_kept(self, entry: str, reason: str) -> None:
+        if entry not in self._kept_keys:
+            self._kept_keys.add(entry)
+            self.kept.append({"path": str(self.path), "entry": entry, "reason": reason})
 
     @property
     def data(self) -> dict[str, Any]:
@@ -422,6 +449,10 @@ class _JsonClaims:
         if required:
             self.required.add(key)
             self.released.discard(key)
+            if key in self.prior_required_origins:
+                self.required_origins[key] = self.prior_required_origins[key]
+            elif key not in self.prior_values:
+                self.required_origins[key] = {"added": True} if live is _MISSING else {"prior": live}
             if not _same(live, desired):
                 self.editor.replace(keys, desired)
                 if live is not _MISSING and not (key in self.prior_values and _same(live, self.prior_values[key])):
@@ -460,24 +491,44 @@ class _JsonClaims:
         if live is not _MISSING and not isinstance(live, list):
             raise BindingError(f"existing {_shown(keys)} in {self.path} must be an array")
         prior = self.prior_items.get(key, [])
+        prior_enforced = self.prior_enforced.get(key, [])
+        prior_preexisting = self.prior_preexisting_items.get(key, [])
+        prior_added = self.prior_added_enforced.get(key, [])
         prior_released = set(self.released)
         for item in prior:
             if not any(_same(item, wanted) for wanted in desired):
+                was_enforced = any(_same(item, rule) for rule in prior_enforced)
+                was_added = any(_same(item, rule) for rule in prior_added)
+                if was_enforced and not was_added:
+                    self.note(keys, f"kept {json.dumps(item)} because its pre-install ownership is preserved or unknown")
+                    continue
                 self._drop(keys, item)
         present = self.get(keys)
         present = [] if present is _MISSING else present
-        claimed, missing = [], []
+        claimed, missing, preexisting, added_enf = [], [], [], []
         for item in desired:
             mark = f"item:{key}:{json.dumps(item, sort_keys=True)}"
             ours = any(_same(item, earlier) for earlier in prior)
+            is_enforced = any(_same(item, rule) for rule in enforced)
             if any(_same(item, existing) for existing in present):
-                if ours or any(_same(item, rule) for rule in enforced):
+                if ours or is_enforced:
                     self.released.discard(mark)
                     claimed.append(item)
-            elif any(_same(item, rule) for rule in enforced):
+                    if is_enforced:
+                        if not ours or any(_same(item, p) for p in prior_preexisting):
+                            preexisting.append(item)
+                        elif any(_same(item, p) for p in prior_added):
+                            added_enf.append(item)
+            elif is_enforced:
                 self.released.discard(mark)
                 missing.append(item)
                 claimed.append(item)
+                if any(_same(item, p) for p in prior_preexisting):
+                    preexisting.append(item)
+                elif any(_same(item, p) for p in prior_added):
+                    added_enf.append(item)
+                elif not (ours and any(_same(item, p) for p in prior_enforced)):
+                    added_enf.append(item)
                 if ours or mark in prior_released:
                     self.note(keys, f"{enforced_as[0]} {json.dumps(item)} was missing and was added back; "
                                     f"{enforced_as[1]}")
@@ -497,6 +548,10 @@ class _JsonClaims:
         kept = [item for item in claimed if any(_same(item, rule) for rule in enforced)]
         if kept:
             self.enforced[key] = kept
+        if preexisting:
+            self.preexisting_items[key] = preexisting
+        if added_enf:
+            self.added_enforced[key] = added_enf
 
     def _drop(self, keys: tuple[str, ...], item: Any) -> None:
         live = self.get(keys)
@@ -515,42 +570,136 @@ class _JsonClaims:
 
     def finish(self, route: str, *, prune_empty: bool = False) -> Mutation:
         getter = self._safe_get if prune_empty else self.get
+        containers = {**self.prior_containers, **self.editor.created_containers}
         for key, prior in self.prior_values.items():
             if key not in self.wanted:
                 keys = tuple(json.loads(key))
-                if _same(getter(keys), prior):
+                live = getter(keys)
+                if live is _MISSING:
+                    continue
+                if not _same(live, prior):
+                    if prune_empty:
+                        self._add_kept(_shown(keys), "value changed")
+                    continue
+                if key in self.prior_required:
+                    origin = self.prior_required_origins.get(key)
+                    if origin == {"added": True}:
+                        self.editor.remove(keys)
+                    elif isinstance(origin, dict) and "prior" in origin:
+                        if not _same(live, origin["prior"]):
+                            self.editor.replace(keys, origin["prior"])
+                        if prune_empty:
+                            self._add_kept(_shown(keys), "existed before install (restored)")
+                    else:
+                        if prune_empty:
+                            self._add_kept(_shown(keys), "enforced value from an older install record (pre-install state unknown)")
+                else:
                     self.editor.remove(keys)
         for key, prior in self.prior_items.items():
             if key not in self.wanted:
                 keys = tuple(json.loads(key))
-                if isinstance(getter(keys), list):
-                    for item in prior:
+                live_before = getter(keys)
+                if live_before is _MISSING:
+                    continue
+                if not isinstance(live_before, list):
+                    if prune_empty:
+                        self._add_kept(_shown(keys), "changed from list")
+                    continue
+                prior_enforced = self.prior_enforced.get(key, [])
+                prior_preexisting = self.prior_preexisting_items.get(key, [])
+                prior_added = self.prior_added_enforced.get(key, [])
+                for item in prior:
+                    if not any(_same(item, existing) for existing in live_before):
+                        continue
+                    if any(_same(item, rule) for rule in prior_enforced):
+                        if any(_same(item, rule) for rule in prior_added):
+                            self._drop(keys, item)
+                        elif any(_same(item, rule) for rule in prior_preexisting):
+                            if prune_empty:
+                                self._add_kept(_shown(keys), "existed before install")
+                        else:
+                            if prune_empty:
+                                self._add_kept(_shown(keys), "enforced item from an older install record (pre-install state unknown)")
+                    else:
                         self._drop(keys, item)
-        containers = self.prior_containers | self.editor.created_containers
+                if prune_empty:
+                    live_after = self._safe_get(keys)
+                    if isinstance(live_after, list) and live_after:
+                        if key in containers:
+                            self._add_kept(_shown(keys), "contains your added or edited entries")
+                        else:
+                            missing = any(not any(_same(p, e) for e in live_before) for p in prior)
+                            unmatched = any(not any(_same(p, e) for p in prior) for e in live_after)
+                            if missing and unmatched:
+                                self._add_kept(_shown(keys), "entry changed")
         if prune_empty:
+            for mark in sorted(self.released):
+                if mark.startswith("item:"):
+                    rest = mark[len("item:"):]
+                    pos = rest.find("]:")
+                    if pos == -1:
+                        continue
+                    keys = tuple(json.loads(rest[:pos + 1]))
+                    live = self._safe_get(keys)
+                    if isinstance(live, list) and live:
+                        self._add_kept(_shown(keys), "previously changed or released entry kept")
+                elif not mark.startswith("block:"):
+                    keys = tuple(json.loads(mark))
+                    if self._safe_get(keys) is not _MISSING:
+                        self._add_kept(_shown(keys), "previously changed entry kept")
             for key in sorted(containers, key=lambda raw: len(json.loads(raw)), reverse=True):
                 keys = tuple(json.loads(key))
                 live = self._safe_get(keys)
-                if live in ({}, []) and not self.editor.has_comments(keys):
-                    self.editor.remove(keys)
-        surviving = sorted(key for key in containers if self._safe_get(tuple(json.loads(key))) is not _MISSING)
+                if live is _MISSING:
+                    continue
+                expected = containers[key]
+                shown = _shown(keys)
+                if expected is None:
+                    if live in ({}, []):
+                        self._add_kept(shown, "container type unknown (older install record)")
+                    continue
+                if (expected == "object" and not isinstance(live, dict)) or (expected == "array" and not isinstance(live, list)):
+                    self._add_kept(shown, f"changed from {expected}")
+                    continue
+                if live in ({}, []):
+                    if self.editor.has_comments(keys):
+                        self._add_kept(shown, "contains comments")
+                    else:
+                        self.editor.remove(keys)
+                elif not any(item == shown or item.startswith(shown + ".") for item in self._kept_keys):
+                    self._add_kept(shown, "contains your added or edited entries")
+        surviving = {
+            key: expected for key, expected in sorted(containers.items())
+            if self._safe_get(tuple(json.loads(key))) is not _MISSING
+        }
         # A release lasts as long as the file stays bound, even if one field is briefly unbound.
         released = sorted(self.released) if self.wanted else []
         claims: dict[str, Any] = {"values": self.values, "items": self.items, "blocks": {}, "released": released}
         if self.required:
             claims["required"] = sorted(self.required)
+        if self.required_origins:
+            claims["required_origins"] = self.required_origins
         if self.enforced:
             claims["enforced"] = self.enforced
-        if self.created:
-            claims["created"] = True
+        if self.preexisting_items:
+            claims["preexisting_items"] = self.preexisting_items
+        if self.added_enforced:
+            claims["added_enforced"] = self.added_enforced
+        if self.created is not None:
+            claims["created"] = self.created
         if surviving:
             claims["containers"] = surviving
-        if prune_empty and self.created and not self.editor.data and not self.editor.has_comments():
+        if prune_empty and self.created is True and not self.editor.data and not self.editor.has_comments():
             return Mutation(self.path, (route,), content=None, basis=self.basis,
-                            claims=claims, fmt="json", notes=tuple(self.notes))
+                            claims=claims, fmt="json", notes=tuple(self.notes), kept=tuple(self.kept))
+        if prune_empty:
+            if self.created is True and not self.kept:
+                self._add_kept("file", "contains your content or comments")
+            elif self.created is None and not self.editor.data and not self.editor.has_comments() and self.path.exists():
+                self._add_kept("file", "empty file kept (older install record does not show whether the harness created it)")
         content = None if self.basis is None and not self.editor.changed else self.editor.render()
         return Mutation(self.path, (route,), content=None if content is None else content.encode("utf-8"),
-                        basis=self.basis, claims=claims, fmt="json", notes=tuple(self.notes))
+                        basis=self.basis, claims=claims, fmt="json", notes=tuple(self.notes), kept=tuple(self.kept))
 
 
 def _same_lines(live: str | None, recorded: str) -> bool:
@@ -569,12 +718,24 @@ class _TextClaims:
         self.text = self.live
         self.newline = "\r\n" if "\r\n" in self.live else "\n"
         self.prior: dict[str, str] = dict(prior.get("blocks", {}))
-        self.created: bool = bool(prior.get("created")) if str(path) in previous else (self.basis is None)
+        self.prior_required: set[str] = set(prior.get("required", []))
+        self.prior_required_origins: dict[str, Any] = dict(prior.get("required_origins", {}))
+        self.created: bool | None = (
+            bool(prior["created"]) if "created" in prior else (None if str(path) in previous else (self.basis is None))
+        )
         self.released = set(prior.get("released", []))
         self.blocks: dict[str, str] = {}
         self.required: set[str] = set()
+        self.required_origins: dict[str, Any] = {}
         self.wanted: set[str] = set()
         self.notes: list[str] = []
+        self.kept: list[dict[str, str]] = []
+        self._kept_keys: set[str] = set()
+
+    def _add_kept(self, entry: str, reason: str) -> None:
+        if entry not in self._kept_keys:
+            self._kept_keys.add(entry)
+            self.kept.append({"path": str(self.path), "entry": entry, "reason": reason})
 
     def user_text(self) -> str:
         """The live text without the installer's own unchanged blocks."""
@@ -603,6 +764,10 @@ class _TextClaims:
         if required and body is not None:
             self.required.add(start)
             self.released.discard(mark)
+            if start in self.prior_required_origins:
+                self.required_origins[start] = self.prior_required_origins[start]
+            elif start not in self.prior:
+                self.required_origins[start] = {"added": True} if live_body is None else {"prior": live_body}
             if live_body is not None:
                 ours = {line.strip() for line in [*lines[1:], *(prior or "").splitlines()[1:]]}
                 added = [line for line in live_body.splitlines() if line.strip() not in ours]
@@ -651,15 +816,41 @@ class _TextClaims:
     def finish(self, route: str, *, prune_empty: bool = False) -> Mutation:
         for start, body in self.prior.items():
             if start not in self.wanted:
-                head, live_body, tail = split_block(self.text, start, start.replace("BEGIN", "END", 1))
+                end = start.replace("BEGIN", "END", 1)
+                head, live_body, tail = split_block(self.text, start, end)
+                if live_body is None:
+                    continue
                 if _same_lines(live_body, body):
-                    self.text = self._joined(head, tail)
+                    if start in self.prior_required:
+                        origin = self.prior_required_origins.get(start)
+                        if origin == {"added": True}:
+                            self.text = self._joined(head, tail)
+                        elif isinstance(origin, dict) and "prior" in origin:
+                            if not _same_lines(live_body, origin["prior"]):
+                                self.text = head + start + self.newline + origin["prior"] + end + self.newline + tail
+                            if prune_empty:
+                                self._add_kept(start, "existed before install (restored)")
+                        elif prune_empty:
+                            self._add_kept(start, "enforced block from an older install record (pre-install state unknown)")
+                    else:
+                        self.text = self._joined(head, tail)
+                elif prune_empty:
+                    self._add_kept(start, "block edited")
+        if prune_empty:
+            for mark in sorted(self.released):
+                if mark.startswith("block:"):
+                    start = mark[len("block:"):]
+                    _, live_body, _ = split_block(self.text, start, start.replace("BEGIN", "END", 1))
+                    if live_body is not None:
+                        self._add_kept(start, "previously edited block kept")
         released = sorted(self.released) if self.wanted else []
         claims: dict[str, Any] = {"values": {}, "items": {}, "blocks": self.blocks, "released": released}
         if self.required:
             claims["required"] = sorted(self.required)
-        if self.created:
-            claims["created"] = True
+        if self.required_origins:
+            claims["required_origins"] = self.required_origins
+        if self.created is not None:
+            claims["created"] = self.created
         for body in self.prior.values():
             if self.path.suffix == ".toml" and not _parses(body):
                 raise BindingError(f"a recorded agent-harness block in {self.path} is not plain TOML settings, "
@@ -667,12 +858,17 @@ class _TextClaims:
         if self.path.suffix == ".toml":
             _check_toml_meaning(self.path, self.live, self.text, (*self.prior.values(), *self.blocks.values()),
                                 self.blocks.values())
-        if prune_empty and self.created and not self.text.strip():
+        if prune_empty and self.created is True and not self.text.strip():
             return Mutation(self.path, (route,), content=None, basis=self.basis,
-                            claims=claims, fmt="text", notes=tuple(self.notes))
+                            claims=claims, fmt="text", notes=tuple(self.notes), kept=tuple(self.kept))
+        if prune_empty:
+            if self.created is True and not self.kept:
+                self._add_kept("file", "contains your content")
+            elif self.created is None and not self.text.strip() and self.path.exists():
+                self._add_kept("file", "empty file kept (older install record does not show whether the harness created it)")
         content = None if self.basis is None and not self.text else self.text.encode("utf-8")
         return Mutation(self.path, (route,), content=content,
-                        basis=self.basis, claims=claims, fmt="text", notes=tuple(self.notes))
+                        basis=self.basis, claims=claims, fmt="text", notes=tuple(self.notes), kept=tuple(self.kept))
 
 
 def _parses(text: str) -> bool:
@@ -987,82 +1183,6 @@ def _git_guard(guard: dict[str, Any], state: Path, previous: dict[str, dict[str,
                      required=True)
     shared = claims.finish(routes[0])
     return [*files, replace(shared, routes=routes)]
-
-
-def kept_claims(previous: dict[str, dict[str, Any]], mutations: list[Mutation]) -> list[dict[str, str]]:
-    """List shared-file harness entries that stay because the user edited, released or added content."""
-    planned = {item.path: item for item in mutations}
-    kept: list[dict[str, str]] = []
-    seen: set[tuple[str, str]] = set()
-
-    def add(path: Path, entry: str, reason: str) -> None:
-        key = (str(path), entry)
-        if key not in seen:
-            seen.add(key)
-            kept.append({"path": str(path), "entry": entry, "reason": reason})
-
-    for location, record in previous.items():
-        if "claims" not in record:
-            continue
-        path = Path(location)
-        if not path.exists() or _is_link(path):
-            continue
-        claims = record["claims"]
-        released = set(claims.get("released", []))
-        if record.get("format") == "json":
-            editor = _JsonClaims(path, previous)
-            for key, prior_val in claims.get("values", {}).items():
-                keys = tuple(json.loads(key))
-                live = editor._safe_get(keys)
-                if live is not _MISSING and not _same(live, prior_val):
-                    add(path, _shown(keys), "value changed")
-            for key, prior_list in claims.get("items", {}).items():
-                keys = tuple(json.loads(key))
-                live = editor._safe_get(keys)
-                if live is _MISSING:
-                    continue
-                if not isinstance(live, list):
-                    add(path, _shown(keys), "changed from list")
-                else:
-                    unmatched = [existing for existing in live
-                                 if not any(_same(p, existing) for p in prior_list)]
-                    missing = [p for p in prior_list
-                               if not any(_same(p, existing) for existing in live)]
-                    if missing and unmatched:
-                        add(path, _shown(keys), "entry changed")
-            for mark in sorted(released):
-                if mark.startswith("item:"):
-                    rest = mark[len("item:"):]
-                    pos = rest.find("]:")
-                    if pos == -1:
-                        continue
-                    keys = tuple(json.loads(rest[:pos + 1]))
-                    live = editor._safe_get(keys)
-                    if isinstance(live, list) and live:
-                        add(path, _shown(keys), "previously changed or released entry kept")
-                elif not mark.startswith("block:"):
-                    keys = tuple(json.loads(mark))
-                    if editor._safe_get(keys) is not _MISSING:
-                        add(path, _shown(keys), "previously changed entry kept")
-            mutation = planned.get(path)
-            if claims.get("created") and mutation is not None and mutation.content is not None and not any(item["path"] == str(path) for item in kept):
-                add(path, "file", "contains your content or comments")
-        else:
-            text = _read(path)
-            for start, body in claims.get("blocks", {}).items():
-                _, live_body, _ = split_block(text, start, start.replace("BEGIN", "END", 1))
-                if live_body is not None and not _same_lines(live_body, body):
-                    add(path, start, "block edited")
-            for mark in sorted(released):
-                if mark.startswith("block:"):
-                    start = mark[len("block:"):]
-                    _, live_body, _ = split_block(text, start, start.replace("BEGIN", "END", 1))
-                    if live_body is not None:
-                        add(path, start, "previously edited block kept")
-            mutation = planned.get(path)
-            if claims.get("created") and mutation is not None and mutation.content is not None and not any(item["path"] == str(path) for item in kept):
-                add(path, "file", "contains your content")
-    return kept
 
 
 def plan(
