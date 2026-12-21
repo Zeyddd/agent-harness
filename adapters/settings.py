@@ -86,6 +86,9 @@ def _collect_comments(node: Any) -> list[Any]:
         elif hasattr(current, "values"):
             for value in current.values:
                 walk(value)
+        trailing_comma = getattr(current, "trailing_comma", None)
+        if trailing_comma is not None:
+            walk(trailing_comma)
         comments.extend(_kept_comments(getattr(current, "wsc_after", None) or ()))
 
     walk(node)
@@ -110,10 +113,13 @@ def _has_comments(node: Any) -> bool:
         if any(not isinstance(token, str) for token in getattr(node, attr, None) or ()):
             return True
     if hasattr(node, "key_value_pairs"):
-        return any(_has_comments(k) or _has_comments(v) for k, v in node.key_value_pairs)
-    if hasattr(node, "values") and not hasattr(node, "keys"):
-        return any(_has_comments(v) for v in node.values)
-    return False
+        if any(_has_comments(k) or _has_comments(v) for k, v in node.key_value_pairs):
+            return True
+    elif hasattr(node, "values") and not hasattr(node, "keys"):
+        if any(_has_comments(v) for v in node.values):
+            return True
+    trailing_comma = getattr(node, "trailing_comma", None)
+    return trailing_comma is not None and _has_comments(trailing_comma)
 
 
 class JsonSettings:
@@ -310,6 +316,8 @@ class JsonSettings:
                 if prev_after and all(isinstance(token, str) and not token.strip() for token in prev_after):
                     model.values[index - 1].wsc_after = []
             if not model.keys:
+                if model.trailing_comma is not None:
+                    comments.extend(_collect_comments(model.trailing_comma))
                 model.trailing_comma = None
             self._preserve_removed_comments(model, index, comments)
         del data[key]
@@ -327,6 +335,8 @@ class JsonSettings:
             if array.values and index == len(array.values) and array.trailing_comma is None and not comments:
                 array.values[-1].wsc_after = _kept_comments(array.values[-1].wsc_after) + removed.wsc_after
             if not array.values:
+                if array.trailing_comma is not None:
+                    comments.extend(_collect_comments(array.trailing_comma))
                 array.trailing_comma = None
             self._preserve_removed_comments(array, index, comments)
         del values[index]
