@@ -819,21 +819,23 @@ class UninstallCliTests(unittest.TestCase):
             env=clean_env, capture_output=True, text=True, check=False,
         )
         self.assertEqual(uninst.returncode, 0, uninst.stderr + uninst.stdout)
-        self.assertFalse(deps_target.exists())
+        # installer-deps stays so reinstall works immediately and Windows does not hit WinError 5 on loaded .pyd files.
+        self.assertTrue(deps_target.is_dir())
         report = _parse_first_json(uninst.stdout)
+        kept_state_paths = {item["path"] for item in report["kept_state_files"]}
+        self.assertIn(str(deps_target), kept_state_paths)
         self.assertTrue(
             any("requirements-jsonc.txt" in step and "installer-deps" in step for step in report["next_steps"]),
             report["next_steps"],
         )
 
-        # Next install fails with parser guidance until installer-deps is restored.
+        # Next install works immediately with no PYTHONPATH.
         inst2 = subprocess.run(
             [clean_python, str(ROOT / "scripts" / "harness.py"), "--state-dir", str(self.state),
              "install", "--checkout", str(ROOT), "--apply"],
             env=clean_env, capture_output=True, text=True, check=False,
         )
-        self.assertNotEqual(inst2.returncode, 0)
-        self.assertIn("requirements-jsonc.txt", inst2.stderr)
+        self.assertEqual(inst2.returncode, 0, inst2.stderr + inst2.stdout)
 
 
 if __name__ == "__main__":

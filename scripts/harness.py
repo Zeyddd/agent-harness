@@ -332,11 +332,12 @@ def do_restore(state: Path, args: argparse.Namespace) -> None:
 TOMBSTONE_SUFFIX = ".removing"
 UNINSTALL_MARKER = ".uninstall-marker.json"
 HARNESS_STATE_FILES = ("active", "installation.json", "pending.json", "installer.lock", UNINSTALL_MARKER)
-HARNESS_STATE_DIRS = ("releases", "installer-deps")
+HARNESS_STATE_DIRS = ("releases",)
 HARNESS_OWNED_SUBDIRS = ("claude-plugins", "git-hooks", "instructions")
 USER_STATE_REASONS = {
     "bindings.json": "user host configuration (bootstrap does not record what it originally wrote)",
     "forge-accounts.json": "user forge project identities",
+    "installer-deps": "JSONC parser kept so a future install works",
 }
 
 
@@ -429,6 +430,7 @@ def _archive_entries(checkout: Path, revision: str) -> dict[str, tuple[str, byte
 
 def _inspect_release_dir(
     checkout: Path | None, rev_dir: Path, display_root: Path,
+    *, archive_cache: dict[str, dict[str, tuple[str, bytes | str]] | None] | None = None,
 ) -> tuple[list[Path], list[dict[str, str]]]:
     if is_link(rev_dir) or not rev_dir.is_dir():
         return [], [{"path": str(display_root), "entry": "release", "reason": "not a regular release directory"}]
@@ -440,7 +442,12 @@ def _inspect_release_dir(
             "entry": "release",
             "reason": "currently running from this release; re-run uninstall from the checkout",
         }]
-    expected = _archive_entries(checkout, rev_dir.name) if checkout is not None else None
+    if archive_cache is not None and rev_dir.name in archive_cache:
+        expected = archive_cache[rev_dir.name]
+    else:
+        expected = _archive_entries(checkout, rev_dir.name) if checkout is not None else None
+        if archive_cache is not None:
+            archive_cache[rev_dir.name] = expected
     if expected is None:
         return [], [{
             "path": str(display_root),
@@ -501,6 +508,7 @@ def _inspect_release_dir(
 
 def _inspect_releases(
     checkout: Path | None, releases_dir: Path, display_root: Path,
+    *, archive_cache: dict[str, dict[str, tuple[str, bytes | str]] | None] | None = None,
 ) -> tuple[list[Path], list[dict[str, str]], list[Path]]:
     if is_link(releases_dir) or not releases_dir.is_dir():
         return [], [], []
@@ -508,7 +516,9 @@ def _inspect_releases(
     kept: list[dict[str, str]] = []
     checked_dirs: list[Path] = []
     for entry in sorted(releases_dir.iterdir(), key=lambda p: p.name):
-        rem, entry_kept = _inspect_release_dir(checkout, entry, display_root / entry.name)
+        rem, entry_kept = _inspect_release_dir(
+            checkout, entry, display_root / entry.name, archive_cache=archive_cache,
+        )
         removable.extend(rem)
         kept.extend(entry_kept)
         if not is_link(entry) and entry.is_dir():
@@ -631,7 +641,10 @@ def _print_next_steps(next_steps: list[str]) -> None:
         print(f"Note: {step}")
 
 
-def _cleanup_state_dir(tombstone: Path, state: Path, marker: dict) -> list[dict[str, str]]:
+def _cleanup_state_dir(
+    tombstone: Path, state: Path, marker: dict,
+    *, archive_cache: dict[str, dict[str, tuple[str, bytes | str]] | None] | None = None,
+) -> list[dict[str, str]]:
     extra_kept: list[dict[str, str]] = []
     active = tombstone / "active"
     if marker.get("remove_active") and (active.exists() or is_link(active)):
@@ -647,7 +660,7 @@ def _cleanup_state_dir(tombstone: Path, state: Path, marker: dict) -> list[dict[
     if marker.get("remove_releases"):
         checkout = Path(marker["checkout"]) if marker.get("checkout") else None
         removable, release_kept, checked_dirs = _inspect_releases(
-            checkout, tombstone / "releases", state / "releases",
+            checkout, tombstone / "releases", state / "releases", archive_cache=archive_cache,
         )
         for path in removable:
             _remove_entry(path)
@@ -672,12 +685,15 @@ def _cleanup_state_dir(tombstone: Path, state: Path, marker: dict) -> list[dict[
     return extra_kept
 
 
-def _finish_state_cleanup(state: Path, tombstone: Path, marker: dict) -> list[dict[str, str]]:
+def _finish_state_cleanup(
+    state: Path, tombstone: Path, marker: dict,
+    *, archive_cache: dict[str, dict[str, tuple[str, bytes | str]] | None] | None = None,
+) -> list[dict[str, str]]:
     """Single state-cleanup path for both normal uninstall and interrupted-tombstone retry."""
     if not (tombstone.exists() or is_link(tombstone)):
         os.replace(state, tombstone)
     remove_empty_dirs(marker.get("planned_dirs", []), exclude=(state, tombstone))
-    extra_kept = _cleanup_state_dir(tombstone, state, marker)
+    extra_kept = _cleanup_state_dir(tombstone, state, marker, archive_cache=archive_cache)
     final_kept = _merge_kept(marker.get("kept", []), extra_kept)
     if any(tombstone.iterdir()):
         if state.exists() or is_link(state):
@@ -798,18 +814,20 @@ def do_uninstall(state: Path, args: argparse.Namespace) -> None:
         kept = _merge_kept(kept, _kept_in_created_dirs(planned_dirs, removing_set, kept))
         checkout_str = installation.get("checkout", "")
         checkout = Path(checkout_str) if checkout_str else None
-        _, release_kept, _ = _inspect_releases(checkout, state / "releases", state / "releases")
+        archive_cache: dict[str, dict[str, tuple[str, bytes | str]] | None] = {}
+        _, release_kept, _ = _inspect_releases(
+            checkout, state / "releases", state / "releases", archive_cache=archive_cache,
+        )
         kept = _merge_kept(kept, release_kept)
         kept_active = (state / "active") in kept_paths
         state_items = _state_items_to_remove(state, kept_active=kept_active)
         kept_state = _kept_state_files(state, state, kept_active=kept_active, known_removing=removing_set)
         next_steps: list[str] = []
-        deps_dir = state / "installer-deps"
         remove_dirs: list[str] = []
-        if deps_dir.is_dir() and not is_link(deps_dir):
-            remove_dirs.append("installer-deps")
+        if (state / "installer-deps").is_dir() and not is_link(state / "installer-deps"):
             next_steps.append(
-                f"To reinstall later, first restore the JSONC parser: {_deps_reinstall_command(state)}"
+                f"To remove the JSONC parser too, run: {_how_to_delete(state / 'installer-deps')} "
+                f"(to reinstall it later: {_deps_reinstall_command(state)})"
             )
         notes: list[str] = []
         if "created_dirs" not in installation or any(
@@ -868,7 +886,7 @@ def do_uninstall(state: Path, args: argparse.Namespace) -> None:
             "planned_dirs": remaining_dirs,
         }
         save_json(state / UNINSTALL_MARKER, marker)
-    final_kept = _finish_state_cleanup(state, tombstone, marker)
+    final_kept = _finish_state_cleanup(state, tombstone, marker, archive_cache=archive_cache)
     print(json.dumps({"applied": True}))
     _print_kept(final_kept, kept_state)
     _print_next_steps(next_steps)
