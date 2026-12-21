@@ -210,17 +210,18 @@ class Extras(ClaimsCase):
         self.routes = routes
         self.apply()
         for route in routes:
-            text = Path(route["instruction"]).read_text()
-            self.assertIn(BEGIN, text)
-            if route["id"] == "codex-t3":
-                self.assertIn("## Working in T3", text)
-                self.assertNotIn("Report in plain language", text)
-            elif route["id"] == "claude":
-                policy_file = self.fixture.state / "claude-policy.md"
-                self.assertIn("@" + policy_file.as_posix().replace(" ", r"\ "), text)
-                self.assertIn("Report in plain language", policy_file.read_text())
+            if route["id"] == "claude":
+                self.assertFalse(Path(route["instruction"]).exists())
+                rules_file = Path(route["instruction"]).parent / "rules" / "agent-harness.md"
+                self.assertIn("Report in plain language", rules_file.read_text())
             else:
-                self.assertIn("Report in plain language", text, route["id"])
+                text = Path(route["instruction"]).read_text()
+                self.assertIn(BEGIN, text)
+                if route["id"] == "codex-t3":
+                    self.assertIn("## Working in T3", text)
+                    self.assertNotIn("Report in plain language", text)
+                else:
+                    self.assertIn("Report in plain language", text, route["id"])
 
 
 class TomlValues(unittest.TestCase):

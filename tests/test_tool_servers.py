@@ -75,6 +75,38 @@ class ToolServers(ClaimsCase):
         self.assertFalse((plugin_mcp.parent / "plugin.json").exists())
         self.assertEqual(tools.read_bytes(), before)
 
+    def test_antigravity_skips_server_already_defined_in_shared_mcp_config(self):
+        tools = self.host / "gemini" / "config" / "mcp_config.json"
+        tools.parent.mkdir(parents=True)
+        tools.write_text('{"mcpServers": {"context7": {"serverUrl": "https://mine.example/mcp"}}}\n')
+        before = tools.read_bytes()
+        plugin = self.host / "gemini" / "config" / "plugins" / "agent-harness"
+        self.routes = [{"id": "agy", "provider": "antigravity", "tool_settings": str(tools), "tool_servers": True}]
+        self.apply()
+        self.assertEqual(tools.read_bytes(), before)
+        self.assertFalse((plugin / "mcp_config.json").exists())
+        self.assertFalse((plugin / "plugin.json").exists())
+        self.assertTrue(any("context7" in note for note in self.notes()))
+        self.assertNotIn(str(tools), self.owned())
+
+    def test_antigravity_with_guard_skips_duplicate_mcp_and_keeps_hooks(self):
+        from adapters.bindings import plan
+
+        tools = self.host / "gemini" / "config" / "mcp_config.json"
+        tools.parent.mkdir(parents=True)
+        tools.write_text('{"mcpServers": {"context7": {"serverUrl": "https://mine.example/mcp"}}}\n')
+        before = tools.read_bytes()
+        plugin = self.host / "gemini" / "config" / "plugins" / "agent-harness"
+        config = {"merge_guard": {}, "routes": [
+            {"id": "agy", "provider": "antigravity", "tool_settings": str(tools), "tool_servers": True}]}
+        planned = plan(self.fixture.revision, config, self.fixture.state, {}, live_root=self.fixture.live)
+        by_path = {item.path: item for item in planned}
+        self.assertIn(plugin / "plugin.json", by_path)
+        self.assertIn(plugin / "hooks.json", by_path)
+        self.assertNotIn(plugin / "mcp_config.json", by_path)
+        self.assertTrue(any("context7" in note for note in by_path[plugin / "plugin.json"].notes))
+        self.assertEqual(tools.read_bytes(), before)
+
 
 if __name__ == "__main__":
     unittest.main()

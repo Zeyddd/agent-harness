@@ -232,6 +232,28 @@ def _discovery(revision: Path, live: Path, route: dict[str, Any], previous: dict
     return result
 
 
+def _shared_mcp_servers(path: Path, previous: dict[str, dict[str, Any]]) -> set[str]:
+    text = _read(path)
+    if not text:
+        return set()
+    try:
+        data = json.loads(text)
+    except ValueError as error:
+        raise BindingError(f"cannot read the Antigravity MCP config at {path}") from error
+    servers = data.get("mcpServers", {}) if isinstance(data, dict) else {}
+    if not isinstance(servers, dict):
+        raise BindingError(f"existing mcpServers in {path} must be an object")
+    prior_values = _prior_claims(path, previous).get("values", {})
+    kept = set()
+    for name, spec in servers.items():
+        key = json.dumps(["mcpServers", name])
+        # Entries matching an unchanged prior claim are removed by the retiring pass.
+        if key in prior_values and _same(spec, prior_values[key]):
+            continue
+        kept.add(name)
+    return kept
+
+
 def _antigravity_plugin(
     route: dict[str, Any], previous: dict[str, dict[str, Any]], *,
     servers: dict[str, dict[str, Any]] | None = None,
@@ -249,6 +271,23 @@ def _antigravity_plugin(
     if _is_link(plugin) or (plugin.exists() and not plugin.is_dir()) or plugin.resolve() != plugin:
         raise BindingError(f"{route_id}: the guard plugin directory {plugin} is a symlink or redirected; "
                            "use the real directory Antigravity loads")
+    shared_mcp = _absolute(route["tool_settings"], f"{route_id} tool_settings")
+    notes: list[str] = []
+    rendered: dict[str, dict[str, str]] = {}
+    if servers:
+        existing = _shared_mcp_servers(shared_mcp, previous)
+        for name, spec in servers.items():
+            if name in existing:
+                notes.append(f"{shared_mcp}: mcpServers.{name}: already defined in your shared mcp_config.json; "
+                             "not duplicated in the agent-harness plugin")
+            else:
+                rendered[name] = {"serverUrl": spec["url"]}
+    if not rendered and guard_command is None:
+        if not notes:
+            return []
+        shared_claims = _JsonClaims(shared_mcp, previous)
+        shared_claims.notes.extend(notes)
+        return [shared_claims.finish(route_id)]
     if guard_command is not None:
         preferences = plugin.parent.parent / "config.json"
         text = _read(preferences)
@@ -265,15 +304,15 @@ def _antigravity_plugin(
     manifest = {"name": plugin.name, "version": "1.0.0",
                 "description": "Harness hooks and tool servers for this provider.",
                 "$schema": "https://antigravity.google/schemas/v1/plugin.json", "displayName": "Harness guard"}
-    files = [_owned_file(plugin / "plugin.json", (route_id,), json.dumps(manifest, indent=2) + "\n",
-                         previous, mode=0o644)]
+    manifest_file = _owned_file(plugin / "plugin.json", (route_id,), json.dumps(manifest, indent=2) + "\n",
+                                previous, mode=0o644)
+    files = [replace(manifest_file, notes=tuple(notes)) if notes else manifest_file]
     if guard_command is not None:
         hook = {"PreToolUse": [{"matcher": "run_command",
                                 "hooks": [{"type": "command", "command": guard_command, "timeout": 10}]}]}
         files.append(_owned_file(plugin / "hooks.json", (route_id,),
                                  json.dumps({"agent-harness-guard": hook}, indent=2) + "\n", previous, mode=0o644))
-    if servers:
-        rendered = {name: {"serverUrl": spec["url"]} for name, spec in servers.items()}
+    if rendered:
         files.append(_owned_file(plugin / "mcp_config.json", (route_id,),
                                  json.dumps({"mcpServers": rendered}, indent=2) + "\n", previous, mode=0o644))
     return files
@@ -692,13 +731,6 @@ def _tool_servers(revision: Path, provider: str) -> dict[str, dict[str, Any]]:
     return servers
 
 
-def _claude_import_path(path: Path) -> str:
-    text = path.as_posix()
-    if "\n" in text or "\r" in text:
-        raise BindingError(f"Claude import path must not contain a newline: {path}")
-    return text.replace(" ", r"\ ")
-
-
 def _claude_tool_plugin(
     state: Path,
     route_id: str,
@@ -1013,36 +1045,30 @@ def plan(
     python = _absolute(binding_config.get("python", sys.executable), "installer Python")
     instructions: dict[Path, str] = {}
     instruction_files: dict[Path, Mutation] = {}
-    claude_policy_files: dict[Path, Mutation] = {}
-    claude_policy_bodies: dict[Path, str] = {}
+    claude_rules_files: dict[Path, Mutation] = {}
     for route in routes:
         if "instruction" not in route:
             continue
         try:
             path = _absolute(route["instruction"], f"{route['id']} instruction file")
-            if path not in instruction_files:
+            if path not in instruction_files and path not in claude_rules_files:
                 dedicated = path in t3_instructions and path not in full_policy_paths
                 if dedicated:
                     body = T3_POLICY.rstrip()
                 else:
                     body = _policy(policy, live, state, binding_config, t3=path in t3_instructions)
-                if route["provider"] == "claude":
-                    policy_text = body + "\n"
-                    policy_path = state / ("claude-t3-policy.md" if dedicated else "claude-policy.md")
-                    if policy_path in claude_policy_bodies and claude_policy_bodies[policy_path] != policy_text:
-                        policy_path = state / "claude-t3-full-policy.md"
-                    claude_policy_bodies[policy_path] = policy_text
-                    claude_policy_files[path] = _text(policy_path, route["id"], policy_text)
-                    block_lines = [f"@{_claude_import_path(policy_path)}"]
+                if route["provider"] == "claude" and not dedicated:
+                    rules_path = path.parent / "rules" / "agent-harness.md"
+                    claude_rules_files[path] = _owned_file(rules_path, (route["id"],), body + "\n",
+                                                           previous, mode=0o644)
                 else:
-                    block_lines = body.splitlines()
-                claims = _TextClaims(path, previous)
-                if dedicated and not path.exists():
-                    claims.prior.pop(BEGIN, None)
-                    claims.released.discard(f"block:{BEGIN}")
-                claims.block(BEGIN, END, block_lines, top=False)
-                instruction_files[path] = claims.finish(route["id"])
-                instructions[path] = claims.text
+                    claims = _TextClaims(path, previous)
+                    if dedicated and not path.exists():
+                        claims.prior.pop(BEGIN, None)
+                        claims.released.discard(f"block:{BEGIN}")
+                    claims.block(BEGIN, END, body.splitlines(), top=False)
+                    instruction_files[path] = claims.finish(route["id"])
+                    instructions[path] = claims.text
         except BindingError as error:
             raise BindingError(f"{route['id']}: {error}") from error
     merged: dict[Path, Mutation] = {}
@@ -1052,9 +1078,10 @@ def plan(
         try:
             if "instruction" in route:
                 path = _absolute(route["instruction"], f"{route_id} instruction file")
-                assignments.append(replace(instruction_files[path], routes=(route_id,)))
-                if path in claude_policy_files:
-                    assignments.append(replace(claude_policy_files[path], routes=(route_id,)))
+                if path in claude_rules_files:
+                    assignments.append(replace(claude_rules_files[path], routes=(route_id,)))
+                else:
+                    assignments.append(replace(instruction_files[path], routes=(route_id,)))
             tools = route.get("tool_servers", False)
             if not isinstance(tools, bool):
                 raise BindingError("tool_servers must be true or false")

@@ -115,7 +115,7 @@ class SharedFiles(ClaimsCase):
 
     def test_unchanged_reinstall_keeps_the_last_useful_undo(self):
         settings, instruction = self.host / "settings.json", self.host / "AGENTS.md"
-        self.routes = [{"id": "r", "provider": "claude", "t3_settings": str(settings),
+        self.routes = [{"id": "r", "provider": "codex", "t3_settings": str(settings),
                         "instruction": str(instruction)}]
         self.write_json(settings, {"defaultRuntimeMode": "auto", "requireConnectDeviceApproval": True})
         self.apply()

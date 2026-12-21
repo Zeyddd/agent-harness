@@ -188,13 +188,16 @@ class SharedFilesUpgradeCLI(unittest.TestCase):
         result = self.run_cli(HARNESS, "--state-dir", str(self.state), "install", "--checkout", str(ROOT), "--apply")
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
 
-        policy_file = self.state / "claude-policy.md"
-        expected_import = "@" + policy_file.as_posix().replace(" ", r"\ ")
+        rules_file = self.claude / "rules" / "agent-harness.md"
         claude_text = self.claude_md.read_text(encoding="utf-8")
-        self.assertIn("User intro note.", claude_text)
-        self.assertIn(f"{BEGIN}\n{expected_import}\n{END}\n", claude_text)
+        self.assertEqual(claude_text, "User intro note.\n")
+        self.assertNotIn(BEGIN, claude_text)
         self.assertNotIn("Old inline policy line 1.", claude_text)
-        self.assertIn("## Installed engineering guidance", policy_file.read_text(encoding="utf-8"))
+        self.assertIn("## Installed engineering guidance", rules_file.read_text(encoding="utf-8"))
+        self.assertFalse((self.state / "claude-policy.md").exists())
+        installed = json.loads((self.state / "installation.json").read_text(encoding="utf-8"))
+        self.assertNotIn(str(self.claude_md), installed["owned"])
+        self.assertIn(str(rules_file), installed["owned"])
 
         settings = json.loads(self.claude_settings.read_text(encoding="utf-8"))
         self.assertEqual(settings["theme"], "dark")
@@ -233,6 +236,70 @@ class SharedFilesUpgradeCLI(unittest.TestCase):
         plugin_hooks_again = json.loads((plugin_root / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         self.assertEqual(len(plugin_hooks_again["PreToolUse"]), 1)
         self.assertEqual(len(plugin_hooks_again["SessionStart"]), 1)
+
+    def test_cli_install_upgrades_pr10_import_block_to_rules_file(self) -> None:
+        policy_file = self.state / "claude-policy.md"
+        policy_file.write_text("Old PR10 policy.\n", encoding="utf-8")
+        import_line = "@" + policy_file.as_posix().replace(" ", r"\ ") + "\n"
+        self.claude_md.write_text(
+            f"User intro note.\n\n{BEGIN}\n{import_line}{END}\nUser outro note.\n",
+            encoding="utf-8",
+        )
+        import base64
+        installation = json.loads((self.state / "installation.json").read_text(encoding="utf-8"))
+        installation["owned"][str(self.claude_md)]["claims"]["blocks"] = {BEGIN: import_line}
+        installation["owned"][str(policy_file)] = {
+            "routes": ["claude-native"],
+            "before": {"kind": "missing"},
+            "current": {"kind": "file", "data": base64.b64encode(b"Old PR10 policy.\n").decode("ascii"), "mode": 0o644},
+        }
+        (self.state / "installation.json").write_text(json.dumps(installation, indent=2) + "\n", encoding="utf-8")
+
+        result = self.run_cli(HARNESS, "--state-dir", str(self.state), "install", "--checkout", str(ROOT), "--apply")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+        rules_file = self.claude / "rules" / "agent-harness.md"
+        self.assertEqual(self.claude_md.read_text(encoding="utf-8"), "User intro note.\n\nUser outro note.\n")
+        self.assertFalse(policy_file.exists())
+        self.assertIn("## Installed engineering guidance", rules_file.read_text(encoding="utf-8"))
+        installed = json.loads((self.state / "installation.json").read_text(encoding="utf-8"))
+        self.assertNotIn(str(self.claude_md), installed["owned"])
+        self.assertNotIn(str(policy_file), installed["owned"])
+        self.assertIn(str(rules_file), installed["owned"])
+
+        verify = self.run_cli(VERIFY, "--state", str(self.state))
+        self.assertEqual(verify.returncode, 0, verify.stderr + verify.stdout)
+        self.assertIn("\nOK\n", "\n" + verify.stdout)
+
+    def test_cli_install_refuses_unowned_claude_rules_file(self) -> None:
+        rules_file = self.claude / "rules" / "agent-harness.md"
+        rules_file.parent.mkdir(parents=True, exist_ok=True)
+        rules_file.write_text("User owned rule.\n", encoding="utf-8")
+        result = self.run_cli(HARNESS, "--state-dir", str(self.state), "install", "--checkout", str(ROOT), "--apply")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("did not create it", result.stderr + result.stdout)
+        self.assertEqual(rules_file.read_text(encoding="utf-8"), "User owned rule.\n")
+
+    def test_cli_install_skips_antigravity_duplicate_mcp_server_with_note(self) -> None:
+        user_context7 = {"serverUrl": "https://mine.example/mcp"}
+        self.agy_mcp.write_text(json.dumps({
+            "mcpServers": {
+                "user-server": {"command": "local"},
+                "context7": user_context7,
+            }
+        }, indent=2) + "\n", encoding="utf-8")
+        installation = json.loads((self.state / "installation.json").read_text(encoding="utf-8"))
+        installation["owned"][str(self.agy_mcp)]["claims"]["values"] = {}
+        (self.state / "installation.json").write_text(json.dumps(installation, indent=2) + "\n", encoding="utf-8")
+
+        result = self.run_cli(HARNESS, "--state-dir", str(self.state), "install", "--checkout", str(ROOT), "--apply")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("context7", result.stdout)
+        self.assertIn("not duplicated", result.stdout)
+        self.assertEqual(json.loads(self.agy_mcp.read_text(encoding="utf-8"))["mcpServers"]["context7"], user_context7)
+        agy_plugin = self.gemini / "config" / "plugins" / "agent-harness"
+        self.assertTrue((agy_plugin / "hooks.json").is_file())
+        self.assertFalse((agy_plugin / "mcp_config.json").exists())
 
 
 if __name__ == "__main__":

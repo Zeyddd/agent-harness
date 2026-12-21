@@ -379,7 +379,7 @@ class InstructionBlockRules(ClaimsCase):
         other = self.host / "OTHER.md"
         other.write_bytes(self.path.read_bytes())
         with self.assertRaises(BindingError):
-            self.fixture.mutations({"id": "other", "provider": "claude", "instruction": str(other)}, previous={})
+            self.fixture.mutations({"id": "other", "provider": "codex", "instruction": str(other)}, previous={})
 
     def test_text_outside_block_is_preserved_byte_for_byte(self):
         self.path.write_bytes("Personal note with trailing spaces.   \n\n# Heading ☃\n".encode())
@@ -418,29 +418,53 @@ class InstructionBlockRules(ClaimsCase):
         self.assertTrue(self.path.exists())
         self.assertIsNone(block(self.text()))
 
-    def test_claude_instruction_block_imports_state_policy_file_with_escaped_spaces(self):
+    def test_claude_native_writes_rules_file_and_leaves_claude_md_alone(self):
         spaced_state = self.host / "Application Support" / "agent-harness"
         claude_md = self.host / "CLAUDE.md"
         claude_md.write_text("Personal note.\n", newline="\n")
-        policy_file = spaced_state / "claude-policy.md"
+        rules_file = self.host / "rules" / "agent-harness.md"
         from adapters.bindings import plan
 
         routes = [{"id": "claude", "provider": "claude", "instruction": str(claude_md)}]
         mutations = plan(self.fixture.revision, {"routes": routes}, spaced_state, {}, live_root=self.fixture.live)
         by_path = {item.path: item for item in mutations}
-        expected_ref = "@" + policy_file.as_posix().replace(" ", r"\ ")
-        found = block(by_path[claude_md].content.decode("utf-8"))
-        self.assertEqual(found["body"], expected_ref + "\n")
-        self.assertIn("Shared engineering guidance.", by_path[policy_file].content.decode("utf-8"))
-        claude_md.write_bytes(by_path[claude_md].content)
-        policy_file.parent.mkdir(parents=True, exist_ok=True)
-        policy_file.write_bytes(by_path[policy_file].content)
+        self.assertNotIn(claude_md, by_path)
+        self.assertEqual(claude_md.read_text(encoding="utf-8"), "Personal note.\n")
+        self.assertIn("Shared engineering guidance.", by_path[rules_file].content.decode("utf-8"))
+        rules_file.parent.mkdir(parents=True, exist_ok=True)
+        rules_file.write_bytes(by_path[rules_file].content)
         self.policy.write_text("Updated release policy.\n", newline="\n")
-        previous = {str(claude_md): {"routes": ["claude"], "format": "text", "claims": by_path[claude_md].claims}}
+        previous = {str(rules_file): {"routes": ["claude"], "before": {"kind": "missing"},
+                                      "current": {"kind": "file", "data": "", "mode": 0o644}}}
         again = {item.path: item for item in plan(
             self.fixture.revision, {"routes": routes}, spaced_state, previous, live_root=self.fixture.live)}
-        self.assertEqual(again[claude_md].content, by_path[claude_md].content)
-        self.assertIn("Updated release policy.", again[policy_file].content.decode("utf-8"))
+        self.assertNotIn(claude_md, again)
+        self.assertIn("Updated release policy.", again[rules_file].content.decode("utf-8"))
+
+    def test_claude_native_refuses_unowned_existing_rules_file(self):
+        claude_md = self.host / "CLAUDE.md"
+        rules_file = self.host / "rules" / "agent-harness.md"
+        rules_file.parent.mkdir(parents=True, exist_ok=True)
+        rules_file.write_text("User rules.\n", newline="\n")
+        from adapters.bindings import plan
+
+        routes = [{"id": "claude", "provider": "claude", "instruction": str(claude_md)}]
+        with self.assertRaisesRegex(BindingError, "did not create it"):
+            plan(self.fixture.revision, {"routes": routes}, self.fixture.state, {}, live_root=self.fixture.live)
+
+    def test_claude_dedicated_t3_instruction_stays_inline(self):
+        t3_file = self.fixture.state / "instructions" / "claude-t3.md"
+        from adapters.bindings import plan
+
+        routes = [{"id": "claude-t3", "provider": "claude", "instruction": str(t3_file), "t3_delegation": True}]
+        by_path = {item.path: item for item in plan(
+            self.fixture.revision, {"routes": routes}, self.fixture.state, {}, live_root=self.fixture.live)}
+        self.assertIn(t3_file, by_path)
+        self.assertNotIn(t3_file.parent / "rules" / "agent-harness.md", by_path)
+        self.assertNotIn(self.fixture.state / "claude-t3-policy.md", by_path)
+        text = by_path[t3_file].content.decode("utf-8")
+        self.assertIn("## Working in T3", text)
+        self.assertNotIn("@", text)
 
 
 class CodexConfigRules(ClaimsCase):
@@ -688,29 +712,31 @@ class RacesAndRecovery(ClaimsCase):
         self.assertEqual(self.path.read_text(), '{"theme": "light"}\n')
 
     def test_text_edit_between_plan_and_write_conflicts(self):
-        self.routes = [{"id": "claude", "provider": "claude", "instruction": str(self.instruction)}]
-        self.instruction.write_text("Personal note.\n", newline="\n")
+        instruction = self.host / "AGENTS.md"
+        self.routes = [{"id": "codex", "provider": "codex", "instruction": str(instruction)}]
+        instruction.write_text("Personal note.\n", newline="\n")
         self.apply()
         self.fixture.revision.joinpath("policy", "personal-policy.md").write_text("Updated release policy.\n", newline="\n")
         planned = self.plan()
-        edited = self.instruction.read_text() + "Late user note.\n"
-        self.instruction.write_text(edited, newline="\n")
+        edited = instruction.read_text() + "Late user note.\n"
+        instruction.write_text(edited, newline="\n")
         with self.assertRaises(tx.Conflict):
             self.apply(planned)
-        self.assertEqual(self.instruction.read_text(), edited)
+        self.assertEqual(instruction.read_text(), edited)
 
     def test_restore_returns_shared_files_to_pre_install_bytes(self):
-        self.route["instruction"] = str(self.instruction)
+        instruction = self.host / "AGENTS.md"
+        self.routes = [self.route, {"id": "codex", "provider": "codex", "instruction": str(instruction)}]
         settings = b'{\n    "theme": "dark", "n": 1.50\n}\n'
         notes = b"Personal note.\r\n"
         self.path.write_bytes(settings)
-        self.instruction.write_bytes(notes)
+        instruction.write_bytes(notes)
         self.apply()
         self.assertNotEqual(self.path.read_bytes(), settings)
-        self.assertNotEqual(self.instruction.read_bytes(), notes)
+        self.assertNotEqual(instruction.read_bytes(), notes)
         tx.restore(self.fixture.state, self.installation)
         self.assertEqual(self.path.read_bytes(), settings)
-        self.assertEqual(self.instruction.read_bytes(), notes)
+        self.assertEqual(instruction.read_bytes(), notes)
 
     def test_restore_after_second_install_returns_state_before_it(self):
         self.path.write_text('{"theme": "dark"}\n', newline="\n")

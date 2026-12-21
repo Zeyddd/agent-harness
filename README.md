@@ -61,7 +61,7 @@ After a break, `/recall` rebuilds where things stand. Not sure which skill fits?
 
 | Tool | What the harness installs | Limits |
 | --- | --- | --- |
-| Claude Code | An `@<state>/claude-policy.md` import in `~/.claude/CLAUDE.md`, skills, a local plugin with a context hook, command guard and doc servers, an `Explore` helper on Sonnet. With the push guard: deny rules. | The deny rules see only the command line, not a GraphQL body. |
+| Claude Code | Policy in `~/.claude/rules/agent-harness.md` (nothing written to `CLAUDE.md`), skills, a local plugin with a context hook, command guard and doc servers, an `Explore` helper on Sonnet. With the push guard: deny rules. | The deny rules see only the command line, not a GraphQL body. |
 | Codex | Policy in `~/.codex/AGENTS.md`, skills in `~/.agents/skills`, a context hook, doc servers, a filter for secret-like environment variables. With the push guard: command rules. | Codex rules match literal command words in order, so they cover fewer spellings and have no rule for `gh api`. |
 | Antigravity CLI | Policy in `~/.gemini/AGENTS.md`, skills in `~/.gemini/config/skills`, doc servers. With the push guard: the command guard hook. | No deny rules. The command guard is its only push and merge block. |
 | T3 Code | T3 settings (Auto as the default mode, approval for new devices) and the model new chats start with. Skills and policy come through each provider. | T3 rewrites some provider settings, so guards live in each provider's own files. Pair T3 with that provider's setup. |
@@ -74,7 +74,8 @@ The command guard refuses destructive deletes, `git reset --hard`, `curl | sh`, 
 
 | Where | What | Applies when |
 | --- | --- | --- |
-| Each tool's global instructions file | A block between `BEGIN` and `END agent-harness` markers | Always |
+| Claude `~/.claude/rules/agent-harness.md` | Harness-owned rule file (leaves `CLAUDE.md` untouched) | Always |
+| Codex/Antigravity global instructions file | A block between `BEGIN` and `END agent-harness` markers | Always |
 | Skills folders (`~/.claude/skills`, `~/.agents/skills`, `~/.gemini/config/skills`) | Links to the skills (directory junctions on Windows) | Always |
 | Claude and Codex hooks | A hook that re-shows your `DECISIONS.md` after context compaction | Always |
 | Claude `settings.json`, Codex `rules/agent-harness.rules` | Deny rules for pushes and merges | Push guard on |

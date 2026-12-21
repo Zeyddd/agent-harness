@@ -63,7 +63,7 @@ python3 scripts/bootstrap_bindings.py \
   --native claude --native codex --native antigravity --write
 ```
 
-Select only the providers you use. If the effective provider home differs from the default, pass `--claude-home`, `--codex-home` or `--antigravity-home`. Guidance files are `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/AGENTS.md`. Skills folders are `~/.claude/skills`, `~/.agents/skills` (Codex) and `~/.gemini/config/skills`; T3's Claude, Codex and Antigravity read the same folders.
+Select only the providers you use. If the effective provider home differs from the default, pass `--claude-home`, `--codex-home` or `--antigravity-home`. Guidance files are `~/.claude/rules/agent-harness.md` (derived from the route's `CLAUDE.md` path; `CLAUDE.md` itself is left untouched), `~/.codex/AGENTS.md` and `~/.gemini/AGENTS.md`. Skills folders are `~/.claude/skills`, `~/.agents/skills` (Codex) and `~/.gemini/config/skills`; T3's Claude, Codex and Antigravity read the same folders.
 
 ### T3 bindings
 
@@ -125,9 +125,9 @@ Each native runtime enforces its own sandbox and approval controls. [Provider pe
 
 Use T3's own updater. Headless: `t3 update <version> --yes` installs that version and restarts the background service. Desktop: Check for Updates in the app menu, then confirm the restart. Make sure no thread is running, since the restart interrupts it.
 
-T3 updates replace T3's app and server, not the user-level files the harness writes. The bindings rely on T3's Claude sessions loading the user-level Claude settings, `CLAUDE.md` and `~/.claude/skills`, and T3's Codex sessions using `~/.codex` as home. After updating, run `python3 scripts/verify_install.py` on each host (read-only; it should end with `OK`). Then open one new Claude thread and one new Codex thread and check:
+T3 updates replace T3's app and server, not the user-level files the harness writes. The bindings rely on T3's Claude sessions loading the user-level Claude settings, `~/.claude/rules/agent-harness.md` and `~/.claude/skills`, and T3's Codex sessions using `~/.codex` as home. After updating, run `python3 scripts/verify_install.py` on each host (read-only; it should end with `OK`). Then open one new Claude thread and one new Codex thread and check:
 
-- the Claude transcript lists `~/.claude/CLAUDE.md` in its loaded memory, and `$` lists the managed skills with core descriptions;
+- the Claude transcript lists `~/.claude/rules/agent-harness.md` in its loaded memory, and `$` lists the managed skills with core descriptions;
 - the Codex thread follows `~/.codex/AGENTS.md`, and `$` lists the managed skills;
 - titles are generated (T3 owns the title model; set it in T3's settings).
 

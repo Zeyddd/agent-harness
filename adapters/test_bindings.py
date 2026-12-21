@@ -844,14 +844,18 @@ class ProviderBindingsTest(unittest.TestCase):
         route = {"id": "opencode", "provider": "claude", "instruction": str(instruction), "skills": str(skills),
                  "skill_delivery": "link", "settings": str(settings), "permission": {"mode": "default"}}
         owned = self.retire({}, [route])
+        rules_file = instruction.parent / "rules" / "agent-harness.md"
         self.assertTrue(_is_link(skills / "alpha"))
-        self.assertIn(BEGIN, instruction.read_text())
+        self.assertEqual(instruction.read_text(), "mine\n")
+        self.assertIn("Shared engineering guidance.", rules_file.read_text())
         self.assertEqual(json.loads(settings.read_text())["permissions"]["defaultMode"], "default")
         other = {"id": "claude", "provider": "claude"}
         self.assertIn(str(skills / "alpha"), owned)
+        self.assertIn(str(rules_file), owned)
         owned = self.retire(owned, [other])
         self.assertEqual(owned, {})
         self.assertFalse(_is_link(skills / "alpha") or (skills / "alpha").exists())
+        self.assertFalse(rules_file.exists())
         self.assertEqual(instruction.read_text(), "mine\n")
         self.assertEqual(json.loads(settings.read_text()).get("theme"), "dark")
         self.assertNotIn("defaultMode", json.loads(settings.read_text()).get("permissions", {}))
