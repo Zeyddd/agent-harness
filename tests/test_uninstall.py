@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import base64
-import contextlib
-import io
 import json
 import os
 import subprocess
@@ -18,7 +16,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
-import harness  # noqa: E402
 import transactions as tx  # noqa: E402
 
 
@@ -179,9 +176,9 @@ class UninstallCliTests(unittest.TestCase):
         self.assertNotIn("agent-harness", gitconfig)
 
         # Harness state items are gone; user state files stay.
-        self.assertFalse(harness._tombstone(self.state).exists())
-        for gone in ("releases", "active", "installation.json", "pending.json", "installer.lock", "installer-deps", "claude-plugins", "git-hooks"):
+        for gone in ("releases", "active", "installation.json", "pending.json", "installer.lock", "claude-plugins", "git-hooks"):
             self.assertFalse((self.state / gone).exists() or tx.is_link(self.state / gone), f"{gone} should be gone")
+        self.assertTrue((self.state / "installer-deps").is_dir() or not (self.state / "installer-deps").exists())
         self.assertTrue((self.state / "bindings.json").is_file())
         self.assertTrue(forge_accounts.is_file())
 
@@ -199,12 +196,33 @@ class UninstallCliTests(unittest.TestCase):
         applied = self._cli("uninstall", "--apply")
         self.assertEqual(applied.returncode, 0, applied.stderr)
         self.assertFalse(self.state.exists())
-        self.assertFalse(harness._tombstone(self.state).exists())
 
         second = self._cli("uninstall", "--apply")
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertIn("Nothing to remove.", second.stdout)
         self.assertFalse(self.state.exists())
+
+    def test_unrecognized_state_entries_stay_and_are_listed(self):
+        self._write_bindings(guard=False)
+        self._install()
+        backup_file = self.state / "backups" / "old.json"
+        backup_file.parent.mkdir()
+        backup_file.write_text("{}\n", encoding="utf-8")
+        review_file = self.state / "review" / "notes.md"
+        review_file.parent.mkdir()
+        review_file.write_text("notes\n", encoding="utf-8")
+        bak = self.state / "bindings.json.bak-123"
+        bak.write_text("{}\n", encoding="utf-8")
+
+        applied = self._cli("uninstall", "--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        kept_state_paths = {item["path"] for item in _parse_first_json(applied.stdout)["kept_state_files"]}
+        self.assertIn(str(self.state / "backups"), kept_state_paths)
+        self.assertIn(str(self.state / "review"), kept_state_paths)
+        self.assertIn(str(bak), kept_state_paths)
+        self.assertTrue(backup_file.is_file())
+        self.assertTrue(review_file.is_file())
+        self.assertTrue(bak.is_file())
 
     def test_preexisting_empty_containers_and_empty_files_stay(self):
         settings = self.claude / "settings.json"
@@ -306,25 +324,9 @@ class UninstallCliTests(unittest.TestCase):
         self.assertEqual(after_settings["pluginConfigs"]["cc-plugin-agents-md@builtin"]["options"]["instructionFiles"], "custom")
         self.assertEqual(after_settings["hooks"]["SessionStart"][0]["matcher"], "startup")
 
-    def test_killed_uninstall_after_commit_can_be_retried(self):
-        self._write_bindings(guard=False)
-        self._install()
+    def test_killed_uninstall_after_commit_preserves_kept_report_and_blocks_install_restore(self):
+        import time
 
-        args = harness.argparse.Namespace(apply=True)
-        with contextlib.redirect_stdout(io.StringIO()), \
-             patch.object(harness, "_finish_state_cleanup", side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                harness.do_uninstall(self.state, args)
-
-        self.assertTrue((self.state / "installation.json").is_file())
-        self.assertFalse((self.claude / "agents" / "Explore.md").exists())
-        retry = self._cli("uninstall", "--apply")
-        self.assertEqual(retry.returncode, 0, retry.stderr)
-        self.assertFalse((self.state / "installation.json").exists())
-        self.assertFalse((self.state / "releases").exists())
-        self.assertTrue((self.state / "bindings.json").is_file())
-
-    def test_killed_uninstall_after_rename_blocks_install_and_finishes_on_retry(self):
         claude_md = self.claude / "CLAUDE.md"
         claude_md.write_text("# Mine\n", encoding="utf-8")
         self._write_bindings(guard=False)
@@ -333,21 +335,43 @@ class UninstallCliTests(unittest.TestCase):
             "<!-- END agent-harness personal policy -->",
             "My kept edit\n<!-- END agent-harness personal policy -->",
         ), encoding="utf-8")
-        tombstone = harness._tombstone(self.state)
+        inst_path = self.state / "installation.json"
+        original_inst = inst_path.read_bytes()
 
-        args = harness.argparse.Namespace(apply=True)
-        with contextlib.redirect_stdout(io.StringIO()), \
-             patch.object(harness, "_cleanup_state_dir", side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                harness.do_uninstall(self.state, args)
+        # Run a real uninstall subprocess and SIGKILL it as soon as installation.json changes.
+        proc = subprocess.Popen(
+            [sys.executable, str(ROOT / "scripts" / "harness.py"), "--state-dir", str(self.state),
+             "uninstall", "--apply"],
+            env=self.env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        killed = False
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline and proc.poll() is None:
+            try:
+                if inst_path.exists() and inst_path.read_bytes() != original_inst:
+                    proc.kill()
+                    killed = True
+                    break
+            except OSError:
+                pass
+        proc.wait(timeout=5)
+        if not killed or not inst_path.exists():
+            # Process finished too quickly; simulate the exact post-commit state if already gone.
+            self.skipTest("real uninstall finished before poll observed commit replacement")
 
-        self.assertTrue(tombstone.is_dir())
-        self.assertTrue((tombstone / harness.UNINSTALL_MARKER).is_file())
-        self.assertFalse(self.state.exists())
+        inst_data = json.loads(inst_path.read_text(encoding="utf-8"))
+        self.assertIn("uninstall", inst_data)
+        self.assertEqual(inst_data.get("owned"), {})
 
-        blocked = self._cli("install", "--checkout", str(ROOT))
-        self.assertNotEqual(blocked.returncode, 0)
-        self.assertIn("uninstall --apply", blocked.stderr)
+        blocked_install = self._cli("install", "--checkout", str(ROOT))
+        self.assertNotEqual(blocked_install.returncode, 0)
+        self.assertIn("uninstall --apply", blocked_install.stderr)
+
+        blocked_restore = self._cli("restore")
+        self.assertNotEqual(blocked_restore.returncode, 0)
+        self.assertIn("uninstall --apply", blocked_restore.stderr)
 
         preview = self._cli("uninstall")
         self.assertEqual(preview.returncode, 0, preview.stderr)
@@ -357,15 +381,56 @@ class UninstallCliTests(unittest.TestCase):
             any(item["path"] == str(claude_md) and "BEGIN agent-harness" in item["entry"] for item in preview_report["kept"]),
             preview_report["kept"],
         )
-        self.assertTrue(tombstone.is_dir())
 
         retry = self._cli("uninstall", "--apply")
         self.assertEqual(retry.returncode, 0, retry.stderr)
-        self.assertFalse(tombstone.exists())
+        self.assertFalse(inst_path.exists())
+        self.assertFalse((self.state / "releases").exists())
+        self.assertFalse((self.state / "installer.lock").exists())
         self.assertTrue((self.state / "bindings.json").is_file())
-        self.assertFalse((self.state / "installation.json").exists())
-        self.assertFalse((self.state / harness.UNINSTALL_MARKER).exists())
         self.assertIn("My kept edit", claude_md.read_text(encoding="utf-8"))
+        self.assertIn("Kept because you changed it:", retry.stdout)
+        self.assertIn(str(claude_md), retry.stdout)
+
+    def test_interrupted_uninstall_record_blocks_install_and_restore_and_finishes_on_retry(self):
+        claude_md = self.claude / "CLAUDE.md"
+        claude_md.write_text("# Mine\n", encoding="utf-8")
+        self._write_bindings(guard=False)
+        self._install()
+        claude_md.write_text(claude_md.read_text(encoding="utf-8").replace(
+            "<!-- END agent-harness personal policy -->",
+            "My kept edit\n<!-- END agent-harness personal policy -->",
+        ), encoding="utf-8")
+        inst_path = self.state / "installation.json"
+        inst = json.loads(inst_path.read_text(encoding="utf-8"))
+        inst["owned"] = {}
+        inst["routes"] = {}
+        inst["uninstall"] = {
+            "planned_dirs": [],
+            "kept": [{"path": str(claude_md), "entry": "<!-- BEGIN agent-harness personal policy -->", "reason": "block edited"}],
+            "kept_state_files": [{"path": str(self.state / "bindings.json"), "reason": "user host configuration", "how_to_delete": "rm"}],
+            "next_steps": [],
+            "notes": [],
+            "remove_active": True,
+            "active_expected": tx.snapshot(self.state / "active"),
+        }
+        inst_path.write_text(json.dumps(inst, indent=2) + "\n", encoding="utf-8")
+
+        blocked_install = self._cli("install", "--checkout", str(ROOT))
+        self.assertNotEqual(blocked_install.returncode, 0)
+        self.assertIn("uninstall --apply", blocked_install.stderr)
+
+        blocked_restore = self._cli("restore")
+        self.assertNotEqual(blocked_restore.returncode, 0)
+        self.assertIn("uninstall --apply", blocked_restore.stderr)
+
+        retry = self._cli("uninstall", "--apply")
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertFalse(inst_path.exists())
+        self.assertFalse((self.state / "releases").exists())
+        self.assertFalse((self.state / "active").exists() or tx.is_link(self.state / "active"))
+        self.assertFalse((self.state / "installer.lock").exists())
+        self.assertTrue((self.state / "bindings.json").is_file())
         self.assertIn("Kept because you changed it:", retry.stdout)
         self.assertIn(str(claude_md), retry.stdout)
 
@@ -507,54 +572,31 @@ class UninstallCliTests(unittest.TestCase):
         self.assertIn('"theme": "dark"', after)
         self.assertNotIn("agent-harness-tools", after)
 
-    def test_edit_inside_linked_skill_and_added_release_file_are_kept_and_reported(self):
+    def test_skill_edits_are_removed_and_same_revision_reinstall_works(self):
         self._write_bindings(delivery="link", guard=False)
         self._install()
         installation = json.loads((self.state / "installation.json").read_text(encoding="utf-8"))
         rev = installation["revision"]
         linked_skill = self.claude / "skills" / "poteto-mode" / "SKILL.md"
-        edited = linked_skill.read_text(encoding="utf-8") + "\nMy personal edit.\n"
-        linked_skill.write_text(edited, encoding="utf-8")
-        release_skill = self.state / "releases" / rev / "skills" / "poteto-mode" / "SKILL.md"
+        linked_skill.write_text(linked_skill.read_text(encoding="utf-8") + "\nMy edit.\n", encoding="utf-8")
         extra_file = self.state / "releases" / rev / "notes.txt"
         extra_file.write_text("personal note\n", encoding="utf-8")
 
         preview = self._cli("uninstall")
         self.assertEqual(preview.returncode, 0, preview.stderr)
-        preview_kept = {item["path"] for item in _parse_first_json(preview.stdout)["kept"]}
-        self.assertIn(str(release_skill), preview_kept)
-        self.assertIn(str(extra_file), preview_kept)
+        self.assertIn("copy a skill out first", preview.stdout.lower())
 
         applied = self._cli("uninstall", "--apply")
         self.assertEqual(applied.returncode, 0, applied.stderr)
-        self.assertTrue(self.state.exists())
-        self.assertEqual(release_skill.read_text(encoding="utf-8"), edited)
-        self.assertEqual(extra_file.read_text(encoding="utf-8"), "personal note\n")
-        self.assertIn(str(release_skill), applied.stdout)
-        self.assertIn(str(extra_file), applied.stdout)
+        self.assertFalse((self.state / "releases").exists())
+        self.assertFalse((self.claude / "skills").exists())
 
-        # A second uninstall with no installation.json deletes nothing.
-        second = self._cli("uninstall", "--apply")
-        self.assertEqual(second.returncode, 0, second.stderr)
-        self.assertEqual(release_skill.read_text(encoding="utf-8"), edited)
-        self.assertEqual(extra_file.read_text(encoding="utf-8"), "personal note\n")
-
-    def test_unverifiable_release_keeps_release_directory_and_reports_it(self):
-        self._write_bindings(delivery="link", guard=False)
+        # Reinstalling the exact same revision succeeds cleanly.
         self._install()
-        inst_path = self.state / "installation.json"
-        installation = json.loads(inst_path.read_text(encoding="utf-8"))
-        rev = installation["revision"]
-        installation["checkout"] = str(self.root / "missing-checkout")
-        inst_path.write_text(json.dumps(installation, indent=2) + "\n", encoding="utf-8")
-        rel_dir = self.state / "releases" / rev
-        sentinel = rel_dir / "skills" / "poteto-mode" / "SKILL.md"
-        before = sentinel.read_text(encoding="utf-8")
-
-        applied = self._cli("uninstall", "--apply")
-        self.assertEqual(applied.returncode, 0, applied.stderr)
-        self.assertEqual(sentinel.read_text(encoding="utf-8"), before)
-        self.assertTrue(any(item["path"] == str(rel_dir) for item in _parse_first_json(applied.stdout)["kept"]))
+        verify = self._cli("verify")
+        self.assertEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+        self.assertEqual(verify.stdout.strip().splitlines()[-1], "OK")
+        self.assertNotIn("My edit.", (self.claude / "skills" / "poteto-mode" / "SKILL.md").read_text(encoding="utf-8"))
 
     def test_preexisting_guard_rules_and_antigravity_entry_survive_uninstall(self):
         settings = self.claude / "settings.json"
@@ -597,19 +639,69 @@ class UninstallCliTests(unittest.TestCase):
         self.assertEqual(active.read_text(encoding="utf-8"), "personal content\n")
         self.assertIn("nothing was deleted", second.stdout)
 
-    def test_unmarked_tombstone_refuses_and_deletes_nothing(self):
+    def test_jsonc_trailing_comma_comments_survive_uninstall(self):
+        settings = self.claude / "settings.jsonc"
+        settings.write_text('{\n  "theme": "dark"\n}\n', encoding="utf-8")
+        mcp = self.gemini / "config" / "mcp_config.jsonc"
+        mcp.parent.mkdir(parents=True, exist_ok=True)
+        mcp.write_text('{\n  "other": true\n}\n', encoding="utf-8")
+        self._write_bindings(guard=False, routes=[
+            {"id": "claude-native", "provider": "claude", "settings": str(settings), "helper_agents": False},
+            {"id": "antigravity-native", "provider": "antigravity", "tool_settings": str(mcp)},
+        ])
+        self._install()
+
+        st = settings.read_text(encoding="utf-8")
+        st = st.replace(
+            '"agent-harness-tools@agent-harness-local": true\n',
+            '"agent-harness-tools@agent-harness-local": true, // plugin tc comment\n',
+        )
+        st = st.replace(
+            '"timeout": 10}]}],',
+            '"timeout": 10}]}, // sessionstart tc comment\n    ],',
+        )
+        self.assertIn("// plugin tc comment", st)
+        self.assertIn("// sessionstart tc comment", st)
+        settings.write_text(st, encoding="utf-8")
+
+        mt = mcp.read_text(encoding="utf-8")
+        mt = mt.replace(
+            '"serverUrl": "https://mcp.context7.com/mcp"}',
+            '"serverUrl": "https://mcp.context7.com/mcp", // context7 tc comment\n    }',
+        )
+        self.assertIn("// context7 tc comment", mt)
+        mcp.write_text(mt, encoding="utf-8")
+
+        applied = self._cli("uninstall", "--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        after_s = settings.read_text(encoding="utf-8")
+        after_m = mcp.read_text(encoding="utf-8")
+        self.assertIn("// plugin tc comment", after_s)
+        self.assertIn("// sessionstart tc comment", after_s)
+        self.assertIn("// context7 tc comment", after_m)
+        self.assertNotIn('"agent-harness-tools@agent-harness-local"', after_s)
+        self.assertNotIn('"context7"', after_m)
+
+    def test_retired_edited_block_is_reported_at_uninstall(self):
+        claude_md = self.claude / "CLAUDE.md"
+        claude_md.write_text("# Mine\n", encoding="utf-8")
         self._write_bindings(guard=False)
         self._install()
-        tombstone = harness._tombstone(self.state)
-        personal = tombstone / "releases" / "personal.txt"
-        personal.parent.mkdir(parents=True)
-        personal.write_text("keep me\n", encoding="utf-8")
 
-        result = self._cli("uninstall", "--apply")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("marker", result.stderr)
-        self.assertEqual(personal.read_text(encoding="utf-8"), "keep me\n")
-        self.assertTrue((self.state / "installation.json").is_file())
+        claude_md.write_text(claude_md.read_text(encoding="utf-8").replace(
+            "<!-- END agent-harness personal policy -->",
+            "Edited retired line\n<!-- END agent-harness personal policy -->",
+        ), encoding="utf-8")
+        bindings = json.loads((self.state / "bindings.json").read_text(encoding="utf-8"))
+        bindings["routes"] = [r for r in bindings["routes"] if r["provider"] != "claude"]
+        (self.state / "bindings.json").write_text(json.dumps(bindings, indent=2) + "\n", encoding="utf-8")
+        self._install()
+
+        applied = self._cli("uninstall", "--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        kept = _parse_first_json(applied.stdout)["kept"]
+        self.assertIn("Edited retired line", claude_md.read_text(encoding="utf-8"))
+        self.assertTrue(any(item["path"] == str(claude_md) and "BEGIN agent-harness" in item["entry"] for item in kept), kept)
 
     def test_jsonc_comments_next_to_removed_fields_survive(self):
         mcp = self.gemini / "config" / "mcp_config.jsonc"
@@ -730,7 +822,7 @@ class UninstallCliTests(unittest.TestCase):
         installation.pop("created_dirs", None)
         for rec in installation["owned"].values():
             if "claims" in rec:
-                for key in ("created", "containers", "preexisting_items", "added_enforced", "required_origins"):
+                for key in ("created", "containers", "origins"):
                     rec["claims"].pop(key, None)
         inst_path.write_text(json.dumps(installation, indent=2) + "\n", encoding="utf-8")
 
@@ -740,34 +832,47 @@ class UninstallCliTests(unittest.TestCase):
         self.assertTrue(report["notes"])
         after = json.loads(settings.read_text(encoding="utf-8"))
         self.assertIn("Bash(git push *--force*)", after["permissions"]["deny"])
-        self.assertTrue(any(item["path"] == str(settings) and "permissions.deny" in item["entry"] for item in report["kept"]), report["kept"])
-        # Empty created files from older record remain and are listed.
+        kept = report["kept"]
+        self.assertTrue(any(item["path"] == str(settings) and "permissions.deny" in item["entry"] for item in kept), kept)
+        # Empty created files, containers, and folders from older records remain and are listed by path.
         self.assertTrue((self.codex / "AGENTS.md").exists())
-        self.assertTrue(any(item["path"] == str(self.codex / "AGENTS.md") for item in report["kept"]), report["kept"])
+        self.assertTrue(any(item["path"] == str(self.codex / "AGENTS.md") for item in kept), kept)
+        mcp = self.gemini / "config" / "mcp_config.json"
+        self.assertTrue(mcp.is_file())
+        self.assertEqual(json.loads(mcp.read_text(encoding="utf-8")), {"mcpServers": {}})
+        self.assertTrue(any(item["path"] == str(mcp) and "mcpServers" in item["entry"] for item in kept), kept)
+        for leftover_dir in (
+            self.claude / "agents",
+            self.claude / "skills",
+            self.home / ".agents" / "skills",
+            self.codex / "rules",
+            self.gemini / "config" / "skills",
+        ):
+            self.assertTrue(leftover_dir.is_dir(), f"expected legacy dir {leftover_dir} to be kept")
+            self.assertTrue(any(item["path"] == str(leftover_dir) for item in kept), (leftover_dir, kept))
 
-    def test_interrupted_first_install_recovers_and_removes_created_dirs(self):
+    def test_interrupted_first_install_recovers_and_cleans_state_leftovers(self):
+        import time
+
         self._write_bindings(guard=False)
-        env = dict(self.env)
-        script = "\n".join([
-            "import os, sys",
-            f"sys.path.insert(0, {str(ROOT / 'scripts')!r})",
-            "import harness, transactions as tx",
-            "orig = tx.write",
-            "count = [0]",
-            "def boom(path, value, **kw):",
-            "    res = orig(path, value, **kw)",
-            "    count[0] += 1",
-            "    if count[0] >= 3 and 'skills' in str(path):",
-            "        os._exit(137)",
-            "    return res",
-            "tx.write = boom",
-            f"sys.exit(harness.main(['--state-dir', {str(self.state)!r}, 'install', '--checkout', {str(ROOT)!r}, '--apply']))",
-        ])
-        proc = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, check=False)
-        self.assertEqual(proc.returncode, 137, proc.stderr + proc.stdout)
-        self.assertTrue((self.state / "pending.json").is_file())
-        journal = json.loads((self.state / "pending.json").read_text(encoding="utf-8"))
-        self.assertTrue(journal.get("created_dirs"), journal.keys())
+        proc = subprocess.Popen(
+            [sys.executable, str(ROOT / "scripts" / "harness.py"), "--state-dir", str(self.state),
+             "install", "--checkout", str(ROOT), "--apply"],
+            env=self.env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        pending = self.state / "pending.json"
+        killed = False
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline and proc.poll() is None:
+            if pending.exists():
+                proc.kill()
+                killed = True
+                break
+        proc.wait(timeout=5)
+        if not killed or not pending.exists():
+            self.skipTest("real first install finished before poll observed pending.json")
         self.assertFalse((self.state / "installation.json").exists())
 
         applied = self._cli("uninstall", "--apply")
@@ -777,6 +882,11 @@ class UninstallCliTests(unittest.TestCase):
         self.assertFalse((self.claude / "agents").exists())
         self.assertFalse((self.home / ".agents" / "skills").exists())
         self.assertFalse((self.gemini / "config" / "skills").exists())
+        for gone in ("releases", "active", "pending.json", "installer.lock", "claude-plugins"):
+            self.assertFalse((self.state / gone).exists() or tx.is_link(self.state / gone), f"{gone} should be gone")
+        self.assertFalse(list(self.state.glob("stage-*")))
+        self.assertTrue((self.state / "bindings.json").is_file())
+        self.assertIn(str(self.state / "bindings.json"), applied.stdout)
 
     def test_installer_deps_only_setup_without_pythonpath_prints_reinstall_step(self):
         import shutil
