@@ -875,16 +875,20 @@ def _codex_settings(
 
 
 def _append_prompt_files(launch_args: str) -> list[str]:
+    nt = os.name == "nt"
     try:
-        words = shlex.split(launch_args)
+        words = shlex.split(launch_args, posix=not nt)
     except ValueError:
         return []
+    def unquote(value: str) -> str:
+        return value[1:-1] if nt and len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"') else value
+    words = [unquote(word) for word in words]
     found: list[str] = []
     for index, word in enumerate(words):
         if word == "--append-system-prompt-file" and index + 1 < len(words):
             found.append(words[index + 1])
         elif word.startswith("--append-system-prompt-file="):
-            found.append(word.split("=", 1)[1])
+            found.append(unquote(word.split("=", 1)[1]))
     return found
 
 
