@@ -466,6 +466,39 @@ class InstructionBlockRules(ClaimsCase):
         self.assertIn("## Working in T3", text)
         self.assertNotIn("@", text)
 
+    def test_antigravity_writes_global_rules_file_and_leaves_agents_md_alone(self):
+        from adapters.bindings import plan
+
+        for t3 in (False, True):
+            with self.subTest(t3=t3):
+                profile = self.host / ("agy-t3" if t3 else "gemini")
+                agents_md = profile / "AGENTS.md"
+                agents_md.parent.mkdir(parents=True, exist_ok=True)
+                agents_md.write_text("Personal Antigravity note.\n", newline="\n")
+                rules_file = profile / "config" / "rules" / "agent-harness.md"
+                route = {"id": "agy-t3" if t3 else "agy", "provider": "antigravity",
+                         "instruction": str(agents_md), **({"t3_delegation": True} if t3 else {})}
+                by_path = {item.path: item for item in plan(
+                    self.fixture.revision, {"routes": [route]}, self.fixture.state, {}, live_root=self.fixture.live)}
+                self.assertNotIn(agents_md, by_path)
+                self.assertEqual(agents_md.read_text(encoding="utf-8"), "Personal Antigravity note.\n")
+                content = by_path[rules_file].content.decode("utf-8")
+                self.assertTrue(content.startswith('---\ntrigger: always_on\n'))
+                self.assertIn("Shared engineering guidance.", content)
+                if t3:
+                    self.assertIn("## Working in T3", content)
+
+    def test_antigravity_refuses_unowned_existing_rules_file(self):
+        from adapters.bindings import plan
+
+        agents_md = self.host / "gemini" / "AGENTS.md"
+        rules_file = self.host / "gemini" / "config" / "rules" / "agent-harness.md"
+        rules_file.parent.mkdir(parents=True, exist_ok=True)
+        rules_file.write_text("User rule.\n", newline="\n")
+        route = {"id": "agy", "provider": "antigravity", "instruction": str(agents_md)}
+        with self.assertRaisesRegex(BindingError, "did not create it"):
+            plan(self.fixture.revision, {"routes": [route]}, self.fixture.state, {}, live_root=self.fixture.live)
+
 
 class CodexConfigRules(ClaimsCase):
     def setUp(self):

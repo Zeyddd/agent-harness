@@ -48,23 +48,16 @@ class Extras(ClaimsCase):
         self.apply()
         data = self.read_json(settings)
         self.assertEqual(data["theme"], "dark")
-        self.assertEqual(data["hooks"], {"PreToolUse": [mine]})
-        self.assertTrue(data["enabledPlugins"]["agent-harness-tools@agent-harness-local"])
-        plugin_root = Path(data["extraKnownMarketplaces"]["agent-harness-local"]["source"]["path"])
-        hooks_data = self.read_json(plugin_root / "plugins" / "agent-harness-tools" / "hooks" / "hooks.json")["hooks"]
-        pre = hooks_data["PreToolUse"]
-        self.assertEqual([entry["matcher"] for entry in pre], ["Bash|PowerShell"])
-        self.assertTrue(shlex.split(pre[0]["hooks"][0]["command"])[-1].endswith("guard_commands.py"))
+        pre = data["hooks"]["PreToolUse"]
+        self.assertIn(mine, pre)
+        self.assertEqual([entry["matcher"] for entry in pre if entry is not mine and entry != mine],
+                         ["Bash|PowerShell"])
+        self.assertTrue(shlex.split(pre[-1]["hooks"][0]["command"])[-1].endswith("guard_commands.py"))
         self.assertFalse(any("check_brief" in hook["command"] for entry in pre for hook in entry["hooks"]))
-        start = hooks_data["SessionStart"][0]
+        start = data["hooks"]["SessionStart"][0]
         self.assertEqual(start["matcher"], "compact")
         self.assertTrue(shlex.split(start["hooks"][0]["command"])[-1].endswith("compact_decisions.py"))
         self.assertEqual(start["hooks"][0]["timeout"], 10)
-        self.assertIn(json.dumps(["enabledPlugins", "agent-harness-tools@agent-harness-local"]),
-                      self.claims(settings)["required"])
-        self.assertIn(json.dumps(["extraKnownMarketplaces", "agent-harness-local"]),
-                      self.claims(settings)["required"])
-        self.assertFalse((plugin_root / "plugins" / "agent-harness-tools" / ".mcp.json").exists())
         explore = (home / "agents" / "Explore.md").read_text()
         self.assertIn("name: Explore", explore)
         self.assertIn("model: sonnet", explore)
@@ -99,11 +92,8 @@ class Extras(ClaimsCase):
         self.apply()
         route["hooks"] = False
         self.apply()
-        data = self.read_json(settings)
-        self.assertEqual(data["hooks"], {"PreToolUse": [mine]})
-        self.assertEqual(data.get("enabledPlugins"), {})
-        self.assertEqual(data.get("extraKnownMarketplaces"), {})
-        self.assertFalse((self.fixture.state / "claude-plugins" / "plugins" / "agent-harness-tools" / "hooks" / "hooks.json").exists())
+        self.assertEqual(self.read_json(settings)["hooks"]["PreToolUse"], [mine])
+        self.assertEqual(self.read_json(settings)["hooks"].get("SessionStart"), [])
 
     def test_an_already_installed_brief_hook_is_removed_and_user_entries_stay(self):
         from unittest import mock
@@ -124,15 +114,14 @@ class Extras(ClaimsCase):
             entries["PreToolUse"].insert(0, old)
             return entries
 
-        hooks_file = self.fixture.state / "claude-plugins" / "plugins" / "agent-harness-tools" / "hooks" / "hooks.json"
         with mock.patch.object(extras, "claude_hook_entries", earlier_release):
             self.apply()
-        self.assertIn("check_brief", hooks_file.read_text())
+        self.assertIn("check_brief", json.dumps(self.read_json(settings)))
         self.apply()
-        hooks_data = self.read_json(hooks_file)["hooks"]
-        self.assertNotIn("check_brief", json.dumps(hooks_data))
-        self.assertEqual([entry["matcher"] for entry in hooks_data["PreToolUse"]], ["Bash|PowerShell"])
-        self.assertEqual(self.read_json(settings)["hooks"]["PreToolUse"], [mine])
+        data = self.read_json(settings)
+        self.assertNotIn("check_brief", json.dumps(data))
+        self.assertEqual([entry["matcher"] for entry in data["hooks"]["PreToolUse"]], ["Bash", "Bash|PowerShell"])
+        self.assertIn(mine, data["hooks"]["PreToolUse"])
 
     def test_an_unowned_explore_agent_stops_the_install(self):
         home = self.host / "claude"

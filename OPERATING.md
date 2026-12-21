@@ -63,7 +63,7 @@ python3 scripts/bootstrap_bindings.py \
   --native claude --native codex --native antigravity --write
 ```
 
-Select only the providers you use. If the effective provider home differs from the default, pass `--claude-home`, `--codex-home` or `--antigravity-home`. Guidance files are `~/.claude/rules/agent-harness.md` (derived from the route's `CLAUDE.md` path; `CLAUDE.md` itself is left untouched), `~/.codex/AGENTS.md` and `~/.gemini/AGENTS.md`. Skills folders are `~/.claude/skills`, `~/.agents/skills` (Codex) and `~/.gemini/config/skills`; T3's Claude, Codex and Antigravity read the same folders.
+Select only the providers you use. If the effective provider home differs from the default, pass `--claude-home`, `--codex-home` or `--antigravity-home`. Guidance files are `~/.claude/rules/agent-harness.md` (derived from the route's `CLAUDE.md` path; `CLAUDE.md` itself is left untouched), `~/.codex/AGENTS.md`, and `~/.gemini/config/rules/agent-harness.md` (derived from the route's `AGENTS.md` path with `trigger: always_on`; `AGENTS.md` itself is left untouched, and T3 Antigravity profiles use `<profile>/config/rules/agent-harness.md`). Skills folders are `~/.claude/skills`, `~/.agents/skills` (Codex) and `~/.gemini/config/skills`; T3's Claude, Codex and Antigravity read the same folders.
 
 ### T3 bindings
 

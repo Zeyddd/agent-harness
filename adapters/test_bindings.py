@@ -568,33 +568,56 @@ class ProviderBindingsTest(unittest.TestCase):
         again = self.git_guard("config", previous=claimed(moved))[0][config]
         self.assertEqual(again.content, moved.content)
 
-    def test_claude_guard_hook_plugin_is_enforced_and_written_back_when_disabled(self) -> None:
+    def test_claude_guard_hook_is_enforced_and_written_back_when_removed(self) -> None:
         settings = self.host / "settings.json"
         route = {"id": "claude", "provider": "claude", "settings": str(settings), "hooks": True}
-        planned = self.guarded(route, guard={})
-        first = planned[settings]
-        plugin_key = "agent-harness-tools@agent-harness-local"
-        hooks_path = self.state / "claude-plugins" / "plugins" / "agent-harness-tools" / "hooks" / "hooks.json"
-        hooks_data = json.loads(planned[hooks_path].content)["hooks"]
-        self.assertEqual(hooks_data["PreToolUse"][0]["matcher"], "Bash|PowerShell")
-        self.assertNotIn("hooks", json.loads(first.content))
-        self.assertEqual(sorted(first.claims["required"]),
-                         sorted([json.dumps(["enabledPlugins", plugin_key]),
-                                 json.dumps(["extraKnownMarketplaces", "agent-harness-local"])]))
+        first = self.guarded(route, guard={})[settings]
+        guard_entry = next(entry for entry in json.loads(first.content)["hooks"]["PreToolUse"]
+                           if entry["matcher"] == "Bash|PowerShell")
+        self.assertEqual(first.claims["enforced"][json.dumps(["hooks", "PreToolUse"])], [guard_entry])
         data = json.loads(first.content)
-        data["enabledPlugins"][plugin_key] = False
+        data["hooks"]["PreToolUse"].remove(guard_entry)
         settings.write_text(json.dumps(data))
         again = self.guarded(route, guard={}, previous=claimed(first))[settings]
-        self.assertTrue(json.loads(again.content)["enabledPlugins"][plugin_key])
-        self.assertTrue(any("enabledPlugins" in note for note in again.notes))
-        del data["enabledPlugins"][plugin_key]
-        del data["extraKnownMarketplaces"]["agent-harness-local"]
-        settings.write_text(json.dumps(data))
-        restored = self.guarded(route, guard={}, previous=claimed(first))[settings]
-        restored_data = json.loads(restored.content)
-        self.assertTrue(restored_data["enabledPlugins"][plugin_key])
-        self.assertIn("agent-harness-local", restored_data["extraKnownMarketplaces"])
-        self.assertTrue(any("was missing" in note for note in restored.notes))
+        self.assertIn(guard_entry, json.loads(again.content)["hooks"]["PreToolUse"])
+
+    def test_claude_profiles_do_not_inherit_each_others_tools_or_hooks(self) -> None:
+        (self.revision / "config").mkdir(exist_ok=True)
+        (self.revision / "config" / "tool-servers.json").write_bytes(
+            (Path(__file__).resolve().parents[1] / "config" / "tool-servers.json").read_bytes()
+        )
+        no_tools = self.host / "profile-no-tools" / "settings.json"
+        no_hooks = self.host / "profile-no-hooks" / "settings.json"
+        planned = self.guarded(
+            {"id": "claude-no-tools", "provider": "claude", "settings": str(no_tools),
+             "tool_servers": False, "hooks": True},
+            {"id": "claude-no-hooks", "provider": "claude", "settings": str(no_hooks),
+             "tool_servers": True, "hooks": False},
+            guard={},
+        )
+        first = json.loads(planned[no_tools].content)
+        second = json.loads(planned[no_hooks].content)
+        self.assertNotIn("enabledPlugins", first)
+        self.assertIn("hooks", first)
+        self.assertIn("enabledPlugins", second)
+        self.assertNotIn("hooks", second)
+
+    def test_shared_claude_instruction_with_t3_append_system_prompt_file_is_refused(self) -> None:
+        claude_md = self.host / "claude" / "CLAUDE.md"
+        t3_settings = self.host / "t3" / "settings.json"
+        t3_settings.parent.mkdir(parents=True)
+        t3_settings.write_text("{}")
+        for launch_args in (
+            shlex.join(["--append-system-prompt-file", str(claude_md)]),
+            f"--append-system-prompt-file={claude_md}",
+        ):
+            with self.subTest(launch_args=launch_args), self.assertRaisesRegex(BindingError, "claude-t3.md"):
+                self.mutations(
+                    {"id": "claude-native", "provider": "claude", "instruction": str(claude_md)},
+                    {"id": "claude-t3", "provider": "claude", "instruction": str(claude_md), "t3_delegation": True},
+                    {"id": "t3-defaults", "provider": "claude", "t3_settings": str(t3_settings),
+                     "t3_provider_bindings": {"claudeAgent": {"launchArgs": launch_args}}},
+                )
 
     def test_git_guard_preserves_user_git_config_and_restores_it(self) -> None:
         planned, config = self.git_guard("config")
@@ -631,39 +654,55 @@ class ProviderBindingsTest(unittest.TestCase):
             if mode == "config":
                 self.assertIn("'" + (self.state / "git-hooks" / "agent-harness-pre-push-guard").as_posix() + "'", result)
 
-    def test_native_antigravity_guard_is_a_plugin_and_leaves_global_hooks_file_alone(self) -> None:
+    def test_native_antigravity_guard_is_a_claimed_entry_in_the_global_hooks_file(self) -> None:
         hooks = self.host / "gemini" / "config" / "hooks.json"
         hooks.parent.mkdir(parents=True)
         hooks.write_text('{"mine": {"PreToolUse": []}}\n')
-        plugin = self.host / "gemini" / "config" / "plugins" / "agent-harness"
         route = self.native_agy()
-        planned = self.guarded(route, guard={})
-        self.assertNotIn(hooks, planned)
-        self.assertEqual({path.name for path in planned if path.is_relative_to(plugin)}, {"plugin.json", "hooks.json"})
-        entry = json.loads(planned[plugin / "hooks.json"].content)["agent-harness-guard"]["PreToolUse"][0]
+        mutation = self.guarded(route, guard={})[hooks]
+        written = json.loads(mutation.content)
+        self.assertEqual(written["mine"], {"PreToolUse": []})
+        entry = written["agent-harness-guard"]["PreToolUse"][0]
         self.assertEqual(entry["matcher"], "run_command")
         self.assertIn("guard_commands.py", entry["hooks"][0]["command"])
+        self.assertIn(json.dumps(["agent-harness-guard"]), mutation.claims["values"])
 
-    def test_native_antigravity_guard_is_refused_when_the_plugin_is_disabled_in_preferences(self) -> None:
+    def test_an_existing_guard_entry_identical_to_the_harness_one_is_claimed(self) -> None:
+        hooks = self.host / "gemini" / "config" / "hooks.json"
+        hooks.parent.mkdir(parents=True)
         route = self.native_agy()
-        config = self.host / "gemini" / "config"
-        config.mkdir(parents=True)
-        (config / "config.json").write_text('{"plugins": {"agent-harness": {"enabled": false}}}')
-        with self.assertRaisesRegex(BindingError, "disabled"):
-            self.guarded(route, guard={})
+        hooks.write_bytes(self.guarded(route, guard={})[hooks].content)
+        enrolled = self.guarded(route, guard={})[hooks]
+        self.assertIn(json.dumps(["agent-harness-guard"]), enrolled.claims["values"])
+        self.assertEqual(enrolled.claims["required"], [json.dumps(["agent-harness-guard"])])
+        hooks.write_text("{}")
+        again = self.guarded(route, guard={}, previous=claimed(enrolled))[hooks]
+        self.assertIn("agent-harness-guard", json.loads(again.content))
 
-    def test_native_antigravity_plugin_bundles_guard_and_mcp_servers(self) -> None:
-        (self.revision / "config").mkdir(exist_ok=True)
-        (self.revision / "config" / "tool-servers.json").write_bytes(
-            (Path(__file__).resolve().parents[1] / "config" / "tool-servers.json").read_bytes()
-        )
-        plugin = self.host / "gemini" / "config" / "plugins" / "agent-harness"
-        route = self.native_agy(tool_servers=True)
-        planned = self.guarded(route, guard={})
-        self.assertEqual({path.name for path in planned if path.is_relative_to(plugin)},
-                         {"plugin.json", "hooks.json", "mcp_config.json"})
-        self.assertNotIn(self.host / "gemini" / "config" / "mcp_config.json", planned)
-        self.assertNotIn(self.host / "gemini" / "config" / "hooks.json", planned)
+    def test_native_antigravity_guard_that_goes_missing_or_changes_is_written_back(self) -> None:
+        hooks = self.host / "gemini" / "config" / "hooks.json"
+        hooks.parent.mkdir(parents=True)
+        hooks.write_text('{"mine": 1}\n')
+        route = self.native_agy()
+        first = self.guarded(route, guard={})[hooks]
+        hooks.write_bytes(first.content)
+        ownership = claimed(first)
+        self.assertEqual(ownership[str(hooks)]["claims"]["required"], [json.dumps(["agent-harness-guard"])])
+        edited = json.loads(first.content) | {"mine": 2}
+        hooks.write_text(json.dumps(edited))
+        self.assertIn("mine", json.loads(self.guarded(route, guard={}, previous=ownership)[hooks].content))
+        for rewritten in ({}, {"mine": 2, "agent-harness-guard": {"PreToolUse": []}}):
+            hooks.write_text(json.dumps(rewritten))
+            with self.subTest(rewritten=rewritten):
+                written = json.loads(self.guarded(route, guard={}, previous=ownership)[hooks].content)
+                self.assertEqual(written["agent-harness-guard"], json.loads(first.content)["agent-harness-guard"])
+                self.assertEqual(written.get("mine"), rewritten.get("mine"))
+        for command in ("echo audit", "python3 ~/tools/guard_commands.py --audit"):
+            added = json.loads(first.content)
+            added["agent-harness-guard"]["PreToolUse"][0]["hooks"].append({"type": "command", "command": command})
+            hooks.write_text(json.dumps(added))
+            with self.subTest(command=command), self.assertRaisesRegex(BindingError, "a hook you added"):
+                self.guarded(route, guard={}, previous=ownership)
 
     def test_t3_antigravity_guard_is_a_hooks_only_plugin_and_needs_the_guard_option(self) -> None:
         plugin = self.host / "profile" / "config" / "plugins" / "agent-harness"
@@ -709,8 +748,7 @@ class ProviderBindingsTest(unittest.TestCase):
                 self.guarded(route, guard={})
 
     def test_the_guard_file_is_derived_from_the_routes_own_profile_and_cannot_be_set(self) -> None:
-        self.assertIn(self.host / "gemini" / "config" / "plugins" / "agent-harness" / "hooks.json",
-                      self.guarded(self.native_agy(), guard={}))
+        self.assertIn(self.host / "gemini" / "config" / "hooks.json", self.guarded(self.native_agy(), guard={}))
         planned = self.guarded(self.t3_agy(), guard={})
         self.assertIn(self.host / "profile" / "config" / "plugins" / "agent-harness" / "hooks.json", planned)
 
@@ -718,7 +756,8 @@ class ProviderBindingsTest(unittest.TestCase):
         shared = str(self.host / "gemini" / "AGENTS.md")
         planned = self.guarded(self.native_agy(instruction=shared), self.t3_agy(instruction=shared), guard={})
         self.assertIn(self.host / "profile" / "config" / "plugins" / "agent-harness" / "hooks.json", planned)
-        self.assertIn(self.host / "gemini" / "config" / "plugins" / "agent-harness" / "hooks.json", planned)
+        self.assertIn(self.host / "gemini" / "config" / "hooks.json", planned)
+        self.assertNotIn(self.host / "gemini" / "config" / "plugins" / "agent-harness" / "hooks.json", planned)
 
     def test_profile_fields_that_disagree_or_have_the_wrong_shape_are_refused(self) -> None:
         bad = [
