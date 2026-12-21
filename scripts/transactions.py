@@ -196,11 +196,43 @@ def _swap_dir_link(staged: Path, path: Path, backup: Path | None = None) -> None
     _remove_entry(aside)
 
 
-def write(path: Path, value: dict, *, backup: Path | None = None, stage_dir: Path | None = None) -> None:
+def _missing_ancestors(directory: Path) -> list[Path]:
+    missing: list[Path] = []
+    cur = directory
+    while not cur.exists() and not is_link(cur):
+        missing.append(cur)
+        parent = cur.parent
+        if parent == cur:
+            break
+        cur = parent
+    return missing
+
+
+def remove_empty_dirs(dirs, *, exclude: tuple[Path, ...] = ()) -> list[str]:
+    removed: list[str] = []
+    for item in sorted(set(dirs), key=lambda p: len(Path(p).parts), reverse=True):
+        path = Path(item)
+        if any(path == root or path.is_relative_to(root) for root in exclude):
+            continue
+        if is_link(path) or not path.is_dir():
+            continue
+        try:
+            path.rmdir()
+        except OSError:
+            continue
+        removed.append(item)
+    return removed
+
+
+def write(path: Path, value: dict, *, backup: Path | None = None, stage_dir: Path | None = None,
+          created_dirs: set[str] | None = None) -> None:
     if value["kind"] == "missing":
         _remove_entry(path)
         return
 
+    if created_dirs is not None:
+        for missing in _missing_ancestors(path.parent):
+            created_dirs.add(str(missing))
     path.parent.mkdir(parents=True, exist_ok=True)
     with staging_dir(path.parent, ".harness-", path=stage_dir) as scratch:
         staged = scratch / "entry"
@@ -583,6 +615,7 @@ def commit(state: Path, changes: dict, result: dict) -> None:
     if staging:
         journal["staging"] = {key: str(value) for key, value in staging.items()}
     save_json(state / "pending.json", journal)
+    new_dirs: set[str] = set()
     try:
         for path_str, change in changes.items():
             path = Path(path_str)
@@ -590,10 +623,15 @@ def commit(state: Path, changes: dict, result: dict) -> None:
                 raise Conflict(f"File changed during apply: {path}")
             if change["current"] != change["before"]:
                 stage_dir = staging.get(str(path.parent)) if change["current"]["kind"] != "missing" else None
-                write(path, change["current"], backup=backups.get(path_str), stage_dir=stage_dir)
+                write(path, change["current"], backup=backups.get(path_str), stage_dir=stage_dir,
+                      created_dirs=new_dirs)
+        if new_dirs:
+            result = {**result, "created_dirs": sorted(set(result.get("created_dirs", [])) | new_dirs)}
         save_json(state / "installation.json", result)
     except (OSError, ValueError):
         recover(state)
+        if new_dirs:
+            remove_empty_dirs(new_dirs, exclude=(state,))
         raise
     (state / "pending.json").unlink()
 
@@ -625,7 +663,7 @@ def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: P
             owned[path] = {**change, "before": before}
     prior_revision = prior.get("revision")
     prev_rev = prior_revision if changes and prior_revision and prior_revision != revision else previous_revision(prior)
-    return {
+    record = {
         "checkout": checkout,
         "revision": revision,
         "root": str(root),
@@ -633,3 +671,7 @@ def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: P
         "owned": owned,
         "previous_revision": prev_rev,
     }
+    created_dirs = [d for d in prior.get("created_dirs", []) if Path(d).is_dir() and not is_link(Path(d))]
+    if created_dirs:
+        record["created_dirs"] = sorted(set(created_dirs))
+    return record

@@ -72,6 +72,17 @@ def _kept_comments(tokens: list[Any]) -> list[Any]:
     return [token for token in tokens if not isinstance(token, str)]
 
 
+def _has_comments(node: Any) -> bool:
+    for attr in ("wsc_before", "wsc_after", "leading_wsc"):
+        if any(not isinstance(token, str) for token in getattr(node, attr, None) or ()):
+            return True
+    if hasattr(node, "key_value_pairs"):
+        return any(_has_comments(k) or _has_comments(v) for k, v in node.key_value_pairs)
+    if hasattr(node, "values") and not hasattr(node, "keys"):
+        return any(_has_comments(v) for v in node.values)
+    return False
+
+
 class JsonSettings:
     """Edit only new objects, fields, or array items, preserving source tokens."""
 
@@ -81,6 +92,7 @@ class JsonSettings:
         self.strict = path.suffix.lower() != ".jsonc"
         self.new = not source
         self.changed = False
+        self.created_containers: set[str] = set()
         if self.new:
             self.data: dict[str, Any] = {}
             return
@@ -122,6 +134,7 @@ class JsonSettings:
         for index, key in enumerate(keys):
             if key not in data:
                 self._add_field(data, model, key, {}, index)
+                self.created_containers.add(json.dumps(list(keys[:index + 1])))
             if not isinstance(data[key], dict):
                 raise BindingError(f"existing {'.'.join(keys[:index + 1])} must be an object")
             data = data[key]
@@ -135,14 +148,44 @@ class JsonSettings:
                 return value
         raise BindingError(f"could not locate JSON setting {key} in the source")
 
+    def has_comments(self, keys: tuple[str, ...] = ()) -> bool:
+        if self.new:
+            return False
+        if not keys:
+            return _has_comments(self.document) or _has_comments(self.document.value)
+        data, model = self.data, self.document.value
+        for key in keys[:-1]:
+            if not isinstance(data, dict) or key not in data:
+                return False
+            data = data[key]
+            model = self._field(model, key)
+        if not isinstance(data, dict) or keys[-1] not in data:
+            return False
+        for candidate, value in model.key_value_pairs:
+            if self.load_model(candidate) == keys[-1]:
+                return _has_comments(candidate) or _has_comments(value)
+        return False
+
     def _add_field(self, data: dict[str, Any], model: Any, key: str, value: Any, depth: int) -> None:
         if model is not None:
             field = self._node({key: value})
             new_key, new_value = field.key_value_pairs[0]
             ending = "\r\n" if "\r\n" in self.source else "\n"
-            new_key.wsc_before = [ending + "  " * (depth + 1)]
+            indent = ending + "  " * (depth + 1)
+            new_key.wsc_before = [indent]
             new_value.wsc_before = [" "]
             if model.trailing_comma is None:
+                if model.keys:
+                    prev_after = model.values[-1].wsc_after
+                    if prev_after:
+                        if any(not isinstance(token, str) for token in prev_after):
+                            trimmed = list(prev_after)
+                            if isinstance(trimmed[-1], str):
+                                trimmed[-1] = trimmed[-1].rstrip(" \t")
+                                if not trimmed[-1]:
+                                    trimmed.pop()
+                            new_key.wsc_before = [*trimmed, indent]
+                        model.values[-1].wsc_after = []
                 new_value.wsc_after = [ending + "  " * depth]
             model.keys.append(new_key)
             model.values.append(new_value)
@@ -189,6 +232,10 @@ class JsonSettings:
             del model.keys[index], model.values[index]
             if model.keys and index == len(model.keys) and model.trailing_comma is None:
                 model.values[-1].wsc_after = _kept_comments(model.values[-1].wsc_after) + removed.wsc_after
+            elif model.keys and 0 < index < len(model.keys):
+                prev_after = model.values[index - 1].wsc_after
+                if prev_after and all(isinstance(token, str) and not token.strip() for token in prev_after):
+                    model.values[index - 1].wsc_after = []
             if not model.keys:
                 model.trailing_comma = None
         del data[key]
@@ -216,6 +263,7 @@ class JsonSettings:
         key = keys[-1]
         if key not in data:
             self._add_field(data, model, key, desired.copy(), len(keys) - 1)
+            self.created_containers.add(json.dumps(list(keys)))
             return
         values = data[key]
         if not isinstance(values, list):

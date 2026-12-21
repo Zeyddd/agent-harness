@@ -387,6 +387,8 @@ class _JsonClaims:
         self.editor = JsonSettings(self.live, path)
         self.prior_values: dict[str, Any] = dict(prior.get("values", {}))
         self.prior_items: dict[str, list[Any]] = {key: list(items) for key, items in prior.get("items", {}).items()}
+        self.prior_containers: set[str] = set(prior.get("containers", []))
+        self.created: bool = bool(prior.get("created")) if str(path) in previous else (self.basis is None)
         self.released = set(prior.get("released", []))
         self.values: dict[str, Any] = {}
         self.items: dict[str, list[Any]] = {}
@@ -503,23 +505,49 @@ class _JsonClaims:
             if index is not None:
                 self.editor.remove_item(keys, index)
 
-    def finish(self, route: str) -> Mutation:
+    def _safe_get(self, keys: tuple[str, ...]) -> Any:
+        node: Any = self.editor.data
+        for key in keys:
+            if not isinstance(node, dict) or key not in node:
+                return _MISSING
+            node = node[key]
+        return node
+
+    def finish(self, route: str, *, prune_empty: bool = False) -> Mutation:
+        getter = self._safe_get if prune_empty else self.get
         for key, prior in self.prior_values.items():
             if key not in self.wanted:
                 keys = tuple(json.loads(key))
-                if _same(self.get(keys), prior):
+                if _same(getter(keys), prior):
                     self.editor.remove(keys)
         for key, prior in self.prior_items.items():
             if key not in self.wanted:
-                for item in prior:
-                    self._drop(tuple(json.loads(key)), item)
+                keys = tuple(json.loads(key))
+                if isinstance(getter(keys), list):
+                    for item in prior:
+                        self._drop(keys, item)
+        containers = self.prior_containers | self.editor.created_containers
+        if prune_empty:
+            for key in sorted(containers, key=lambda raw: len(json.loads(raw)), reverse=True):
+                keys = tuple(json.loads(key))
+                live = self._safe_get(keys)
+                if live in ({}, []) and not self.editor.has_comments(keys):
+                    self.editor.remove(keys)
+        surviving = sorted(key for key in containers if self._safe_get(tuple(json.loads(key))) is not _MISSING)
         # A release lasts as long as the file stays bound, even if one field is briefly unbound.
         released = sorted(self.released) if self.wanted else []
-        claims = {"values": self.values, "items": self.items, "blocks": {}, "released": released}
+        claims: dict[str, Any] = {"values": self.values, "items": self.items, "blocks": {}, "released": released}
         if self.required:
             claims["required"] = sorted(self.required)
         if self.enforced:
             claims["enforced"] = self.enforced
+        if self.created:
+            claims["created"] = True
+        if surviving:
+            claims["containers"] = surviving
+        if prune_empty and self.created and not self.editor.data and not self.editor.has_comments():
+            return Mutation(self.path, (route,), content=None, basis=self.basis,
+                            claims=claims, fmt="json", notes=tuple(self.notes))
         content = None if self.basis is None and not self.editor.changed else self.editor.render()
         return Mutation(self.path, (route,), content=None if content is None else content.encode("utf-8"),
                         basis=self.basis, claims=claims, fmt="json", notes=tuple(self.notes))
@@ -541,6 +569,7 @@ class _TextClaims:
         self.text = self.live
         self.newline = "\r\n" if "\r\n" in self.live else "\n"
         self.prior: dict[str, str] = dict(prior.get("blocks", {}))
+        self.created: bool = bool(prior.get("created")) if str(path) in previous else (self.basis is None)
         self.released = set(prior.get("released", []))
         self.blocks: dict[str, str] = {}
         self.required: set[str] = set()
@@ -619,16 +648,18 @@ class _TextClaims:
             self.text = text + managed
         self.blocks[start] = body
 
-    def finish(self, route: str) -> Mutation:
+    def finish(self, route: str, *, prune_empty: bool = False) -> Mutation:
         for start, body in self.prior.items():
             if start not in self.wanted:
                 head, live_body, tail = split_block(self.text, start, start.replace("BEGIN", "END", 1))
                 if _same_lines(live_body, body):
                     self.text = self._joined(head, tail)
         released = sorted(self.released) if self.wanted else []
-        claims = {"values": {}, "items": {}, "blocks": self.blocks, "released": released}
+        claims: dict[str, Any] = {"values": {}, "items": {}, "blocks": self.blocks, "released": released}
         if self.required:
             claims["required"] = sorted(self.required)
+        if self.created:
+            claims["created"] = True
         for body in self.prior.values():
             if self.path.suffix == ".toml" and not _parses(body):
                 raise BindingError(f"a recorded agent-harness block in {self.path} is not plain TOML settings, "
@@ -636,6 +667,9 @@ class _TextClaims:
         if self.path.suffix == ".toml":
             _check_toml_meaning(self.path, self.live, self.text, (*self.prior.values(), *self.blocks.values()),
                                 self.blocks.values())
+        if prune_empty and self.created and not self.text.strip():
+            return Mutation(self.path, (route,), content=None, basis=self.basis,
+                            claims=claims, fmt="text", notes=tuple(self.notes))
         content = None if self.basis is None and not self.text else self.text.encode("utf-8")
         return Mutation(self.path, (route,), content=content,
                         basis=self.basis, claims=claims, fmt="text", notes=tuple(self.notes))
@@ -955,6 +989,82 @@ def _git_guard(guard: dict[str, Any], state: Path, previous: dict[str, dict[str,
     return [*files, replace(shared, routes=routes)]
 
 
+def kept_claims(previous: dict[str, dict[str, Any]], mutations: list[Mutation]) -> list[dict[str, str]]:
+    """List shared-file harness entries that stay because the user edited, released or added content."""
+    planned = {item.path: item for item in mutations}
+    kept: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(path: Path, entry: str, reason: str) -> None:
+        key = (str(path), entry)
+        if key not in seen:
+            seen.add(key)
+            kept.append({"path": str(path), "entry": entry, "reason": reason})
+
+    for location, record in previous.items():
+        if "claims" not in record:
+            continue
+        path = Path(location)
+        if not path.exists() or _is_link(path):
+            continue
+        claims = record["claims"]
+        released = set(claims.get("released", []))
+        if record.get("format") == "json":
+            editor = _JsonClaims(path, previous)
+            for key, prior_val in claims.get("values", {}).items():
+                keys = tuple(json.loads(key))
+                live = editor._safe_get(keys)
+                if live is not _MISSING and not _same(live, prior_val):
+                    add(path, _shown(keys), "value changed")
+            for key, prior_list in claims.get("items", {}).items():
+                keys = tuple(json.loads(key))
+                live = editor._safe_get(keys)
+                if live is _MISSING:
+                    continue
+                if not isinstance(live, list):
+                    add(path, _shown(keys), "changed from list")
+                else:
+                    unmatched = [existing for existing in live
+                                 if not any(_same(p, existing) for p in prior_list)]
+                    missing = [p for p in prior_list
+                               if not any(_same(p, existing) for existing in live)]
+                    if missing and unmatched:
+                        add(path, _shown(keys), "entry changed")
+            for mark in sorted(released):
+                if mark.startswith("item:"):
+                    rest = mark[len("item:"):]
+                    pos = rest.find("]:")
+                    if pos == -1:
+                        continue
+                    keys = tuple(json.loads(rest[:pos + 1]))
+                    live = editor._safe_get(keys)
+                    if isinstance(live, list) and live:
+                        add(path, _shown(keys), "previously changed or released entry kept")
+                elif not mark.startswith("block:"):
+                    keys = tuple(json.loads(mark))
+                    if editor._safe_get(keys) is not _MISSING:
+                        add(path, _shown(keys), "previously changed entry kept")
+            mutation = planned.get(path)
+            if claims.get("created") and mutation is not None and mutation.content is not None and not any(item["path"] == str(path) for item in kept):
+                add(path, "file", "contains your content or comments")
+        else:
+            text = _read(path)
+            for start, body in claims.get("blocks", {}).items():
+                _, live_body, _ = split_block(text, start, start.replace("BEGIN", "END", 1))
+                if live_body is not None and not _same_lines(live_body, body):
+                    add(path, start, "block edited")
+            for mark in sorted(released):
+                if mark.startswith("block:"):
+                    start = mark[len("block:"):]
+                    _, live_body, _ = split_block(text, start, start.replace("BEGIN", "END", 1))
+                    if live_body is not None:
+                        add(path, start, "previously edited block kept")
+            mutation = planned.get(path)
+            if claims.get("created") and mutation is not None and mutation.content is not None and not any(item["path"] == str(path) for item in kept):
+                add(path, "file", "contains your content")
+    return kept
+
+
 def plan(
     revision_root: Path,
     binding_config: dict[str, Any],
@@ -962,6 +1072,7 @@ def plan(
     previous: dict[str, dict[str, Any]] | None = None,
     *,
     live_root: Path | None = None,
+    prune_empty: bool = False,
 ) -> list[Mutation]:
     """Plan only routes already bound by host observation and validate shared targets."""
     revision = _absolute(revision_root, "staged source")
@@ -976,8 +1087,6 @@ def plan(
     routes = binding_config.get("routes", [])
     if not isinstance(routes, list):
         raise BindingError("provider route inventory must be a list")
-    if not routes:
-        return []
     ids: set[str] = set()
     t3_instructions: dict[Path, list[str]] = {}
     full_policy_paths: set[Path] = set()
@@ -996,7 +1105,7 @@ def plan(
     for route in routes:
         if "instruction" in route and (route_kind(route) != "t3" or route["provider"] == "antigravity"):
             full_policy_paths.add(_absolute(route["instruction"], f"{route['id']} instruction file"))
-    policy = (revision / "policy" / "personal-policy.md").read_text(encoding="utf-8")
+    policy = (revision / "policy" / "personal-policy.md").read_text(encoding="utf-8") if routes else ""
     python = _absolute(binding_config.get("python", sys.executable), "installer Python")
     instructions: dict[Path, str] = {}
     instruction_files: dict[Path, Mutation] = {}
@@ -1055,12 +1164,12 @@ def plan(
             if replace(existing, routes=mutation.routes) != mutation:
                 raise BindingError(f"routes disagree about their shared binding at {mutation.path}")
             merged[mutation.path] = replace(existing, routes=(*existing.routes, route_id))
-    if guard is not None:
+    if guard is not None and routes:
         for mutation in _git_guard(guard, state, previous, tuple(sorted(ids))):
             if mutation.path in merged:
                 raise BindingError(f"routes disagree about their shared binding at {mutation.path}")
             merged[mutation.path] = mutation
-    if release is not None:
+    if release is not None and routes:
         if (live.exists() or _is_link(live)) and str(live) not in previous:
             raise BindingError(f"{live} already exists but the harness did not create it; move it aside first")
         # Place the active link first so Windows directory junctions into it see existing targets.
@@ -1070,5 +1179,5 @@ def plan(
         if "claims" not in record or path in merged:
             continue
         retiring = _JsonClaims(path, previous) if record.get("format") == "json" else _TextClaims(path, previous)
-        merged[path] = replace(retiring.finish(record["routes"][0]), routes=tuple(record["routes"]))
+        merged[path] = replace(retiring.finish(record["routes"][0], prune_empty=prune_empty), routes=tuple(record["routes"]))
     return list(merged.values())

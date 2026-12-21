@@ -88,14 +88,18 @@ The push guard is off until you add `merge_guard` to `bindings.json` ([how](OPER
 
 **Doc servers.** Context7 (Claude, Codex, Antigravity) and OpenAI developer docs (Codex) are remote MCP services. Each receives the library name and the question your agent looks up. To turn them off, set `"tool_servers": false` on a route in your `bindings.json`, then run `python3 scripts/harness.py install --apply` from the checkout.
 
-**Undo.**
+**Undo and uninstall.**
 
 ```sh
-python3 scripts/harness.py restore          # preview
+python3 scripts/harness.py restore          # preview reverting to the previous revision
 python3 scripts/harness.py restore --apply
+python3 scripts/harness.py uninstall        # preview removing the harness
+python3 scripts/harness.py uninstall --apply
 ```
 
-`restore` recovers an interrupted install from `pending.json`, or otherwise reinstalls the previous recorded revision from the checkout's git history using the current installer and `bindings.json` (keeping any user edits, as `install` does). It does not undo a first install or restore shared files byte-for-byte; only a successful revision reinstall clears `previous_revision` (recovering an interrupted install keeps it). If no previous revision is recorded, check out the target commit with `git checkout <sha>` (fetching it first if the checkout lacks it) and run `python3 scripts/harness.py install --apply`. If the recorded commit is missing from the checkout, fetch it first (for example, `git fetch --unshallow` or `git fetch origin <sha>`) or use a checkout that contains it, then run `git checkout <sha>` and `python3 scripts/harness.py install --apply`. To remove everything: read `installation.json` in the harness state folder first because it lists what the harness owns; delete the marked blocks from each tool's instructions file and the git config; remove the harness entries from each tool's settings; delete the harness-installed skills from each tool's skills folder (links on macOS and Linux, directory junctions on Windows by default; older Windows installs may have copied folders, so check each against `installation.json`); remove any separately owned provider files listed in `installation.json` that you have not modified (such as `~/.claude/agents/Explore.md`, `~/.codex/rules/agent-harness.rules`, and any T3 Antigravity guard plugin under `<profile>/config/plugins/agent-harness`); move any of those you edited out of their installed location to keep them, because a later install refuses to overwrite a file the harness no longer owns; then delete the harness state folder last (`~/Library/Application Support/agent-harness` on macOS, `~/.local/state/agent-harness` on Linux, `%LOCALAPPDATA%\agent-harness` on Windows).
+`restore` recovers an interrupted install from `pending.json`, or otherwise reinstalls the previous recorded revision from the checkout's git history using the current installer and `bindings.json` (keeping any user edits, as `install` does). It does not undo a first install or restore shared files byte-for-byte; only a successful revision reinstall clears `previous_revision` (recovering an interrupted install keeps it). If no previous revision is recorded, check out the target commit with `git checkout <sha>` (fetching it first if the checkout lacks it) and run `python3 scripts/harness.py install --apply`. If the recorded commit is missing from the checkout, fetch it first (for example, `git fetch --unshallow` or `git fetch origin <sha>`) or use a checkout that contains it, then run `git checkout <sha>` and `python3 scripts/harness.py install --apply`.
+
+`uninstall` removes everything the harness added—including skills, guards, marked blocks, claimed settings, empty containers and folders the harness created, and harness-owned files in the state folder—without deleting your own content. Any harness entry you edited stays and is listed in the output. User files in the state folder (`bindings.json` and `forge-accounts.json`) stay, with instructions on how to delete them if you want them gone too. If an uninstall is interrupted, re-run `python3 scripts/harness.py uninstall --apply` to finish it.
 
 ## Make it yours
 
