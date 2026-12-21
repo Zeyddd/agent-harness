@@ -220,21 +220,37 @@ class RestoreCliTests(unittest.TestCase):
 
     def test_restore_keeps_user_edit_made_after_b(self):
         home, state = self.setup_home("user-edit")
+        codex = home / ".codex"
+        codex.mkdir()
+        agents_md = codex / "AGENTS.md"
+        agents_md.write_text("Personal Codex instructions.\n", encoding="utf-8", newline="\n")
+        bindings_path = state / "bindings.json"
+        bindings = json.loads(bindings_path.read_text(encoding="utf-8"))
+        bindings["routes"].append({
+            "id": "codex-native",
+            "provider": "codex",
+            "instruction": str(agents_md),
+            "tool_servers": False,
+            "hooks": False,
+            "shell_env_filter": False,
+        })
+        bindings_path.write_text(json.dumps(bindings, indent=2) + "\n", encoding="utf-8", newline="\n")
+
         git(self.repo_copy, "checkout", "-q", self.rev_a)
         self.assertEqual(self.run_cli(home, state, "install", "--apply").returncode, 0)
         git(self.repo_copy, "checkout", "-q", self.rev_b)
         self.assertEqual(self.run_cli(home, state, "install", "--apply").returncode, 0)
 
-        claude_md = home / ".claude" / "CLAUDE.md"
-        edited = claude_md.read_text(encoding="utf-8").replace("Revision B rule.", "My custom rule.")
-        claude_md.write_text(edited, encoding="utf-8", newline="\n")
+        edited = agents_md.read_text(encoding="utf-8").replace("Revision B rule.", "My custom rule.")
+        self.assertIn("My custom rule.", edited)
+        agents_md.write_text(edited, encoding="utf-8", newline="\n")
 
         restored = self.run_cli(home, state, "restore", "--apply")
         self.assertEqual(restored.returncode, 0, msg=restored.stderr)
-        self.assertEqual(claude_md.read_text(encoding="utf-8"), edited)
+        self.assertEqual(agents_md.read_text(encoding="utf-8"), edited)
         record = json.loads((state / "installation.json").read_text(encoding="utf-8"))
         self.assertEqual(record["revision"], self.rev_a)
-        self.assertIn("My custom rule.", claude_md.read_text(encoding="utf-8"))
+        self.assertIn("My custom rule.", agents_md.read_text(encoding="utf-8"))
 
     def test_restore_without_previous_or_missing_commit_fails_with_hint(self):
         home, state = self.setup_home("hints")
