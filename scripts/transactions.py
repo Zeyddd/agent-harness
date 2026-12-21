@@ -661,7 +661,7 @@ def _has_active_claims(claims: dict) -> bool:
 
 
 def _has_leftover_evidence(claims: dict) -> bool:
-    return claims.get("created") is True or bool(claims.get("containers"))
+    return claims.get("created") is True or bool(claims.get("containers")) or bool(claims.get("released"))
 
 
 def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: Path, routes: dict) -> dict:
@@ -676,12 +676,13 @@ def history(prior: dict, changes: dict, *, checkout: str, revision: str, root: P
             if change["current"]["kind"] == "missing":
                 owned.pop(path, None)
                 retired.pop(path, None)
-            elif _has_active_claims(claims):
+            elif not claims.get("retired") and _has_active_claims(claims):
                 owned[path] = {"routes": change["routes"], "format": change["format"], "claims": claims}
                 retired.pop(path, None)
             elif _has_leftover_evidence(claims):
+                clean = {k: v for k, v in claims.items() if k != "retired"}
                 owned.pop(path, None)
-                retired[path] = {"routes": change["routes"], "format": change["format"], "claims": claims}
+                retired[path] = {"routes": change["routes"], "format": change["format"], "claims": clean}
             else:
                 owned.pop(path, None)
                 retired.pop(path, None)
