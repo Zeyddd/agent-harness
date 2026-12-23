@@ -346,6 +346,58 @@ class RunTests(unittest.TestCase):
         self.assertEqual((checks["verdict"]["ok"], checks["verdict"]["accepted"]), (False, True))
         self.assertNotIn("accepted", checks["reviewed-head"])
 
+    def reviewed_head_detail(self, client, routes, repo, number):
+        report, ready = safe_merge.run(FakeForge(routes), client, repo, number, TABLE, apply=False)
+        check = next(check for check in report["checks"] if check["name"] == "reviewed-head")
+        self.assertEqual((ready, check["ok"]), (False, False))
+        return check["detail"]
+
+    def stale_github_review(self, **compare):
+        routes = github_routes()
+        routes["repos/o/r/issues/7/comments?per_page=100"][0]["body"] = (
+            f"Reviewed-by-model: GPT-6.2 Astra; head={GOOD}; base=main; verdict=approve")
+        routes[f"repos/o/r/compare/{GOOD}...{'c' * 40}"] = {"status": "ahead", "ahead_by": 2, "files": [
+            {"filename": "a.py", "additions": 7, "deletions": 4}, {"filename": "b.py", "additions": 3, "deletions": 0}]} | compare
+        return routes
+
+    def stale_gitlab_review(self, merge_base=GOOD, **diff):
+        head = "c" * 40
+        return {
+            "projects/g%2Fp/merge_requests/1": {
+                "state": "opened", "sha": head, "target_branch": "main", "description": "Author-model: Claude Opus 5.5",
+                "head_pipeline": {"id": 1, "status": "success", "sha": head}},
+            "projects/g%2Fp/merge_requests/1/notes?sort=asc&order_by=created_at&per_page=100": [
+                {"body": f"Reviewed-by-model: GPT-6.2 Astra; head={GOOD}; base=main; verdict=approve"}],
+            f"projects/g%2Fp/repository/merge_base?refs%5B%5D={GOOD}&refs%5B%5D={head}": {"id": merge_base},
+            f"projects/g%2Fp/repository/compare?from={GOOD}&to={head}": {
+                "commits": [{}], "compare_timeout": False,
+                "diffs": [{"new_path": "a.py", "diff": "@@ -1,2 +1,3 @@\n x\n-old\n+new\n+++more\n"} | diff]},
+        }
+
+    def test_a_stale_github_review_says_what_changed_since(self):
+        self.assertIn("; 2 commits since the review (+10 -4): a.py, b.py",
+                      self.reviewed_head_detail("gh", self.stale_github_review(), "o/r", 7))
+
+    def test_a_stale_gitlab_review_says_what_changed_since(self):
+        self.assertIn("; 1 commit since the review (+2 -1): a.py",
+                      self.reviewed_head_detail("glab", self.stale_gitlab_review(), "g/p", 1))
+
+    def test_an_untrustworthy_comparison_is_said_instead_of_counted(self):
+        failed = self.stale_github_review()
+        del failed[f"repos/o/r/compare/{GOOD}...{'c' * 40}"]["files"]
+        cases = [
+            ("gh", self.stale_github_review(status="diverged"), "force-push or rebase"),
+            ("gh", self.stale_github_review(files=[{}] * 300), "truncated"),
+            ("gh", failed, "comparison failed"),
+            ("glab", self.stale_gitlab_review(merge_base="d" * 40), "force-push or rebase"),
+            ("glab", self.stale_gitlab_review(too_large=True), "truncated"),
+        ]
+        for client, routes, said in cases:
+            detail = self.reviewed_head_detail(client, routes, *(("o/r", 7) if client == "gh" else ("g/p", 1)))
+            self.assertIn("cannot show what changed since the review", detail)
+            self.assertIn(said, detail)
+            self.assertNotIn("commits since", detail)
+
     def test_open_target_branch_and_ci_cannot_be_accepted(self):
         for name in ("open", "target-branch", "ci"):
             with self.assertRaisesRegex(safe_merge.MergeRefused, "cannot be accepted", msg=name):
