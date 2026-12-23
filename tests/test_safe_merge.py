@@ -377,6 +377,9 @@ class RunTests(unittest.TestCase):
     def test_a_stale_github_review_says_what_changed_since(self):
         self.assertIn("; 2 commits since the review (+10 -4): a.py, b.py",
                       self.reviewed_head_detail("gh", self.stale_github_review(), "o/r", 7))
+        detail = self.reviewed_head_detail("gh", self.stale_github_review() | {
+            "repos/o/r/pulls/7": github_routes(base={"ref": "release"})["repos/o/r/pulls/7"]}, "o/r", 7)
+        self.assertIn("a.py, b.py; the review was for base main but the change now targets release", detail)
 
     def test_a_stale_gitlab_review_says_what_changed_since(self):
         self.assertIn("; 1 commit since the review (+2 -1): a.py",

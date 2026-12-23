@@ -169,13 +169,15 @@ def evaluate(change: Change, resolve: Callable[[str], set[str]], allow_protected
         checks.append(Check("independent-review", True,
                             f"{', '.join(authors)} reviewed by {review['model']} ({', '.join(sorted(reviewer_families))})"))
     reviewed = review["head"].lower()
+    retargeted = f"the review was for base {review['base']} but the change now targets {change.target_branch}"
     if reviewed != change.head_sha.lower():
         changed = f"; {since(reviewed)}" if since else ""
+        if review["base"] != change.target_branch:
+            changed += f"; {retargeted}"
         checks.append(Check("reviewed-head", False,
                             f"the head is now {change.head_sha[:12]} but {reviewed[:12]} was reviewed{changed}"))
     elif review["base"] != change.target_branch:
-        checks.append(Check("reviewed-head", False,
-                            f"the review was for base {review['base']} but the change now targets {change.target_branch}"))
+        checks.append(Check("reviewed-head", False, retargeted))
     else:
         checks.append(Check("reviewed-head", True,
                             f"the review covers head {reviewed[:12]} on base {change.target_branch}"))
