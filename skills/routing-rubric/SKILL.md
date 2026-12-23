@@ -19,7 +19,11 @@ pstack (`poteto-mode`) owns the workflow. This skill only says which model gets 
 
 2. Call `orchestrator_capabilities` for the real provider instance, model ID and effort option IDs; don't hardcode them.
 3. Write the brief (below) and call `delegate_task`. Each worker that edits gets its own checkout: `isolation: "worktree"` when the project folder is the repository; in a folder holding several repositories, create the feature's worktree with `git -C <repo> worktree add` and delegate with `isolation: "shared"` and that path. Commit or pass uncommitted edits first. No secrets in `task`. Put the lines of the lead's `DECISIONS.md` that bear on the task in the brief's Context; don't copy the file into the worker's worktree.
-4. Let completion wake you; don't poll `task_status`. Compare `model` with `executedModel` and tell the user when they differ. A finished turn with live child work (`workState`) is not done.
+4. Completion wakes you; between completions a heartbeat does. Don't poll `task_status` in a loop. Compare `model` with `executedModel` and tell the user when they differ. A finished turn with live child work (`workState`) is not done.
+   - Start the heartbeat with the first helper; delete it when the last one finishes. In Claude Code use `CronCreate`, recurring, `*/15 * * * *` (it [fires only while the session is idle, and once if a time was missed](https://code.claude.com/docs/en/scheduled-tasks)). Without that tool, run a background command that sleeps 15 minutes and wakes you when it exits, and start it again after each check. Never sleep in the foreground.
+   - At each check, look at every running helper's actual commits, diff and output, not only what it says: what is new since the last check, is it still what the user asked for, is it testing again something that already passed, is it blocked.
+   - On track: leave it alone and send the user nothing. Drifting: tell it to drop the extra work and finish. Nothing new at two checks in a row: stop it, keep its work, tell the user.
+   - No time estimates and no fixed time limit.
 5. Run the brief's check yourself; the worker's "done" is a claim. If it fails, retry once one tier up with the failed diff and check output. If that fails too, stop and report what is missing.
 
 ## Worker brief
