@@ -220,6 +220,11 @@ class ForgeFetchTests(unittest.TestCase):
         self.assertFalse(verdict(safe_merge.github_change(FakeForge(routes), "o/r", 7))["verdict"])
         reviews[0]["body"] = line + "approve\r\n"
         self.assertTrue(verdict(safe_merge.github_change(FakeForge(routes), "o/r", 7))["verdict"])
+        routes["repos/o/r/issues/7/comments?per_page=100"] = [
+            {"created_at": "1", "user": {"login": "a"}, "body": line + "approve"},
+            {"created_at": "2", "user": {"login": "rev"}, "body": line + "block"}]
+        reviews[0]["body"] = ""
+        self.assertFalse(verdict(safe_merge.github_change(FakeForge(routes), "o/r", 7))["verdict"])
         notes = [{"body": line + "approve", "author": {"username": "a"}},
                  {"body": line + "block", "author": {"username": "rev"}},
                  {"system": True, "body": "requested changes", "author": {"username": "rev"}}]

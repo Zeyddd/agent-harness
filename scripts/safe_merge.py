@@ -169,7 +169,8 @@ def github_change(api: Api, repo: str, number: int) -> Change:
              for item in _complete(comments, "the comment list")]
     dated += [(item.get("submitted_at") or "", (item.get("user") or {}).get("login", ""), item.get("body") or "")
               for item in reviews if item.get("state") in TRUSTED_REVIEW_STATES]
-    dated = [entry for entry in dated if not (entry[1] in withdrawn and withdrawn[entry[1]] >= entry[0])]
+    dated = [(at, login, _block_lines(body) if login in withdrawn and withdrawn[login] >= at else body)
+             for at, login, body in dated]
     dated += [(item.get("submitted_at") or "", (item.get("user") or {}).get("login", ""), _block_lines(item.get("body") or ""))
               for item in reviews if item.get("state") == "CHANGES_REQUESTED"]
     return Change(
