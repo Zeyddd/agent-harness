@@ -12,7 +12,7 @@ Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's a
 
 ## Size the work first
 
-- Quick answer or a small change (as the policy defines it): no playbook, no checkpoint. Do it, check it, report. The triggers below still apply, as checks you do yourself without spawning helpers.
+- Quick answer or a small change (one or two files, clear ask): no playbook, no checkpoint. Do it, check it, report. The triggers below still apply, as checks you do yourself without spawning helpers.
 - Anything larger: pick a playbook below. Build only what was asked; offer extras in one line.
 
 ## Asking and proceeding
@@ -25,7 +25,7 @@ The personal policy's "Asking and proceeding" section decides when to ask. In sh
 ## Triggers
 
 - Starting any agent → keep the kickoff to the goal and the task, plus this file's absolute path when the subagent should work in this style.
-- Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.
+- Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff the user asked for or agreed to → **arena**. Contested design → **interrogate**.
 - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
 - Before review → **no-comments**.
 - A number you measured → **benchmark-checklist**.

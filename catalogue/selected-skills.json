@@ -239,7 +239,7 @@
     {
       "category": "pstack",
       "name": "arena",
-      "purpose": "Spawn N parallel candidates at the same task, pick a base, graft the strongest parts of the losers into it. Use for /arena, 'arena this', 'throw it in the arena', or when one attempt at a non-trivial artifact would lock in the wrong shape.",
+      "purpose": "Spawn N parallel candidates at the same task, pick a base, graft the strongest parts of the losers into it. Use for /arena, 'arena this', 'throw it in the arena', or when the user agreed to a comparison of several attempts.",
       "routing_policy": "automatic_on_demand",
       "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
       "routine_advertisement": false,
@@ -1433,7 +1433,7 @@
     {
       "category": "pstack",
       "name": "principle-exhaust-the-design-space",
-      "purpose": "Apply when facing a novel UI interaction or architectural decision with no precedent in the codebase. Build 2-3 competing prototypes and compare side by side before committing.",
+      "purpose": "Apply when facing a novel UI interaction or architectural decision with no precedent in the codebase and the user asked for or agreed to a comparison. Build 2-3 competing prototypes and compare side by side before committing.",
       "routing_policy": "automatic_on_demand",
       "rationale": "Adopted with all of pstack (user decision 2026-12-01); poteto-mode routes to it, so it is searchable but not advertised.",
       "routine_advertisement": false,
