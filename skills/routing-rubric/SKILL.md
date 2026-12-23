@@ -12,7 +12,7 @@ pstack (`poteto-mode`) owns the workflow. This skill only says which model gets 
 `config/roles.json` (the role-preferences file your global instructions name) is the only source: each task class has a primary and a backup model, and only routes recorded there may receive project context. A model the user names always wins.
 
 - A reviewer never comes from the family that wrote the change unless the user named it.
-- Claude's own subagents follow `helper_models` in `config/roles.json`. They write code only as the implementation role (inside T3 through `delegate_task`; elsewhere the host's own helper: Claude Code a Sonnet subagent, Codex a smaller Codex model, Antigravity its own subagent on a Gemini model), or on a model the user chose.
+- Claude's own subagents follow `helper_models` in `config/roles.json`. They write code only as the implementation role (inside T3 through `delegate_task`; elsewhere the host's own helper: Claude Code a Claude Sonnet 5.6 subagent, Codex a smaller Codex model, Antigravity its own subagent on a Gemini model), or on a model the user chose.
 - Use the backup when the primary is unavailable or blocked, and say so when you switch. If the backup is blocked too, ask the user; don't build the work yourself.
 
 ## Steps
