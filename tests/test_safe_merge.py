@@ -212,6 +212,20 @@ class ForgeFetchTests(unittest.TestCase):
         routes["repos/o/r/issues/7/comments?per_page=100"][0] |= {"user": {"login": "rev"}, "created_at": "2026-01-03T00:00:00Z"}
         self.assertTrue(verdict(safe_merge.github_change(FakeForge(routes), "o/r", 7))["independent-review"])
 
+    def test_a_block_counts_even_when_it_comes_with_requested_changes(self):
+        line = f"Reviewed-by-model: GPT-6.2 Astra; head={'c' * 40}; base=main; verdict="
+        routes = github_routes()
+        reviews = routes["repos/o/r/pulls/7/reviews?per_page=100"] = [
+            {"submitted_at": "3", "state": "CHANGES_REQUESTED", "user": {"login": "rev"}, "body": line + "block\r\nwhy"}]
+        self.assertFalse(verdict(safe_merge.github_change(FakeForge(routes), "o/r", 7))["verdict"])
+        reviews[0]["body"] = line + "approve\r\n"
+        self.assertTrue(verdict(safe_merge.github_change(FakeForge(routes), "o/r", 7))["verdict"])
+        notes = [{"body": line + "approve", "author": {"username": "a"}},
+                 {"body": line + "block", "author": {"username": "rev"}},
+                 {"system": True, "body": "requested changes", "author": {"username": "rev"}}]
+        routes = self.gitlab_routes({"id": 1, "status": "success", "sha": "c" * 40}, head="c" * 40, notes=notes)
+        self.assertEqual(safe_merge.gitlab_change(FakeForge(routes), "g/p", 1).notes, [line + "approve", line + "block"])
+
     def test_a_truncated_list_is_refused_instead_of_guessed(self):
         routes = github_routes()
         routes["repos/o/r/issues/7/comments?per_page=100"] = [{"created_at": str(n), "body": ""} for n in range(100)]

@@ -16,7 +16,7 @@ import forge
 from adapters.merge_guard import MERGE_PROTECTED
 PAGE = 100
 REVIEW_LINE = re.compile(
-    r"^[ \t]*Reviewed-by-model:[ \t]*(?P<model>[^;\n]+?)[ \t]*;[ \t]*head=(?P<head>[0-9a-f]{40,64})[ \t]*;[ \t]*base=(?P<base>[^\s;]+)[ \t]*(?:;[ \t]*verdict=[ \t]*(?P<verdict>[^\n]*?)[ \t]*)?$",
+    r"^[ \t]*Reviewed-by-model:[ \t]*(?P<model>[^;\n]+?)[ \t]*;[ \t]*head=(?P<head>[0-9a-f]{40,64})[ \t]*;[ \t]*base=(?P<base>[^\s;]+)[ \t]*(?:;[ \t]*verdict=[ \t]*(?P<verdict>[^\r\n]*?)[ \t]*)?\r?$",
     re.IGNORECASE | re.MULTILINE)
 AUTHOR_LINE = re.compile(r"^[ \t]*Author-model:[ \t]*(?P<model>\S[^\n]*?)[ \t]*$", re.IGNORECASE | re.MULTILINE)
 SKIPPED_RUNS = {"neutral", "skipped"}
@@ -140,6 +140,12 @@ def _complete(items: list, what: str) -> list:
     return items
 
 
+def _block_lines(body: str) -> str:
+    """The review lines of a withdrawn body that still count: a block, or any verdict other than approve."""
+    return "\n".join(found[0] for found in REVIEW_LINE.finditer(body)
+                     if (found["verdict"] or "").lower() not in ("", "approve"))
+
+
 def github_change(api: Api, repo: str, number: int) -> Change:
     pull = api("GET", f"repos/{repo}/pulls/{number}")
     head = pull["head"]["sha"]
@@ -164,6 +170,8 @@ def github_change(api: Api, repo: str, number: int) -> Change:
     dated += [(item.get("submitted_at") or "", (item.get("user") or {}).get("login", ""), item.get("body") or "")
               for item in reviews if item.get("state") in TRUSTED_REVIEW_STATES]
     dated = [entry for entry in dated if not (entry[1] in withdrawn and withdrawn[entry[1]] >= entry[0])]
+    dated += [(item.get("submitted_at") or "", (item.get("user") or {}).get("login", ""), _block_lines(item.get("body") or ""))
+              for item in reviews if item.get("state") == "CHANGES_REQUESTED"]
     return Change(
         target_branch=pull["base"]["ref"], head_sha=head, open=pull.get("state") == "open",
         draft=bool(pull.get("draft")), description=pull.get("body") or "",
@@ -201,7 +209,8 @@ def gitlab_change(api: Api, repo: str, number: int) -> Change:
         author = (note.get("author") or {}).get("username", "")
         if note.get("system"):
             if WITHDRAWN_NOTE.match((note.get("body") or "").strip()):
-                kept = [entry for entry in kept if entry[0] != author]
+                kept = [(who, body if who != author else _block_lines(body)) for who, body in kept]
+                kept = [entry for entry in kept if entry[0] != author or entry[1]]
             continue
         kept.append((author, note.get("body") or ""))
     return Change(
