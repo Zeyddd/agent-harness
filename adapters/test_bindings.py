@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from .bindings import BEGIN, BindingError, Mutation, _is_link, plan
+from .extras import GUARD_MATCHER
 
 
 SCRATCH = [] if os.name == "nt" else ["/tmp"]  # Antigravity scratch grants name POSIX temp folders only
@@ -573,7 +574,7 @@ class ProviderBindingsTest(unittest.TestCase):
         route = {"id": "claude", "provider": "claude", "settings": str(settings), "hooks": True}
         first = self.guarded(route, guard={})[settings]
         guard_entry = next(entry for entry in json.loads(first.content)["hooks"]["PreToolUse"]
-                           if entry["matcher"] == "Bash|PowerShell")
+                           if entry["matcher"] == GUARD_MATCHER)
         self.assertEqual(first.claims["enforced"][json.dumps(["hooks", "PreToolUse"])], [guard_entry])
         data = json.loads(first.content)
         data["hooks"]["PreToolUse"].remove(guard_entry)

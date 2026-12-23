@@ -1,4 +1,4 @@
-"""Merge a pull or merge request only when CI passed and an independent model reviewed the exact head commit."""
+"""Merge a pull or merge request only when CI passed and an independent model approved the exact head commit, or the owner accepted what is missing."""
 
 from __future__ import annotations
 
@@ -16,10 +16,11 @@ import forge
 from adapters.merge_guard import MERGE_PROTECTED
 PAGE = 100
 REVIEW_LINE = re.compile(
-    r"^[ \t]*Reviewed-by-model:[ \t]*(?P<model>[^;\n]+?)[ \t]*;[ \t]*head=(?P<head>[0-9a-f]{40,64})[ \t]*;[ \t]*base=(?P<base>[^\s;]+)[ \t]*$",
+    r"^[ \t]*Reviewed-by-model:[ \t]*(?P<model>[^;\n]+?)[ \t]*;[ \t]*head=(?P<head>[0-9a-f]{40,64})[ \t]*;[ \t]*base=(?P<base>[^\s;]+)[ \t]*(?:;[ \t]*verdict=[ \t]*(?P<verdict>[^\n]*?)[ \t]*)?$",
     re.IGNORECASE | re.MULTILINE)
 AUTHOR_LINE = re.compile(r"^[ \t]*Author-model:[ \t]*(?P<model>\S[^\n]*?)[ \t]*$", re.IGNORECASE | re.MULTILINE)
 SKIPPED_RUNS = {"neutral", "skipped"}
+ACCEPTABLE = ("independent-review", "reviewed-head", "verdict")
 TRUSTED_REVIEW_STATES = {"APPROVED", "COMMENTED"}
 PENDING_PIPELINES = {"created", "waiting_for_resource", "preparing", "pending", "running", "scheduled"}
 
@@ -96,6 +97,7 @@ def evaluate(change: Change, resolve: Callable[[str], set[str]], allow_protected
                    if not hits]
         checks.append(Check("independent-review", False, f"missing line: {', '.join(missing)}"))
         checks.append(Check("reviewed-head", False, "no review line records the reviewed head commit"))
+        checks.append(Check("verdict", False, "no review to take a verdict from"))
         return checks
     review = reviews[-1]
     author_families = {name: resolve(name) for name in authors}
@@ -123,6 +125,12 @@ def evaluate(change: Change, resolve: Callable[[str], set[str]], allow_protected
     else:
         checks.append(Check("reviewed-head", True,
                             f"the review covers head {reviewed[:12]} on base {change.target_branch}"))
+    said = (review["verdict"] or "").lower()
+    checks.append(Check("verdict", said == "approve",
+                        "the latest review approves" if said == "approve"
+                        else "the latest review says block" if said == "block"
+                        else f"the latest review says verdict={said}; only approve or block count" if said
+                        else "the latest review line has no verdict=approve or verdict=block"))
     return checks
 
 
@@ -277,14 +285,27 @@ def merge(api: Api, client: str, repo: str, number: int, change: Change, method:
 
 
 def run(api: Api, client: str, repo: str, number: int, resolve: Callable[[str], set[str]],
-        apply: bool, method: str = "default", allow_protected: bool = False) -> tuple[dict, bool]:
-    """Evaluate the change and merge it when `apply` is set and every check passed. Returns the report and success."""
+        apply: bool, method: str = "default", allow_protected: bool = False,
+        accept: tuple[str, ...] = (), head: str | None = None) -> tuple[dict, bool]:
+    """Evaluate the change and merge it when `apply` is set and every check passed or was accepted.
+
+    `head` is the commit the owner was shown; `accept` needs it so their yes cannot cover later commits.
+    Returns the report and success."""
+    refused = sorted(set(accept) - set(ACCEPTABLE))
+    if refused:
+        raise MergeRefused(f"{', '.join(refused)} cannot be accepted; only {', '.join(ACCEPTABLE)}")
+    if accept and not head:
+        raise MergeRefused("--accept needs --head with the full sha of the commit the owner was shown")
     change = (github_change if client == "gh" else gitlab_change)(api, repo, number)
+    if head and head.lower() != change.head_sha.lower():
+        raise MergeRefused(f"the head is {change.head_sha}, not the --head {head}; show the owner what changed and ask again")
     checks = evaluate(change, resolve, allow_protected)
-    ready = all(check.ok for check in checks)
+    accepted = {c.name for c in checks if not c.ok and c.name in accept}
+    ready = all(c.ok or c.name in accepted for c in checks)
     report = {
         "change": f"{repo}#{number}", "target_branch": change.target_branch, "head": change.head_sha,
-        "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in checks],
+        "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} | ({"accepted": True} if c.name in accepted else {})
+                   for c in checks],
         "ready": ready, "merged": False, "head_branch": change.head_branch,
     }
     if ready and apply:

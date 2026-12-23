@@ -68,7 +68,7 @@ After a break, `/recall` rebuilds where things stand. Not sure which skill fits?
 
 The command guard refuses destructive deletes, `git reset --hard`, `curl | sh`, force pushes, pushes to `main`, `master`, `dev`, `develop`, `prod` and `production`, and forge merges. It reads the command line, so it cannot see commands built at run time. Details: [OPERATING.md](OPERATING.md#guard-pushes-and-merges) and [adapters/README.md](adapters/README.md).
 
-`harness.py safe-merge` merges a pull request only when CI passes and a reviewer from a different model family has reviewed the exact head commit. It refuses to merge into `dev`, `develop`, `prod` or `production` unless you pass `--allow-protected-target`. It needs a second model family, so with one tool you merge on the forge yourself.
+`harness.py safe-merge` merges a pull request only when CI passes and a reviewer from a different model family has approved the exact head commit; you can accept a missing or failed review, never failed CI. It refuses to merge into `dev`, `develop`, `prod` or `production` unless you pass `--allow-protected-target`. It needs a second model family, so with one tool you merge on the forge yourself.
 
 ## What this changes on your machine
 
