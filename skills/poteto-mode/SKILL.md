@@ -18,7 +18,7 @@ Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's a
 ## Asking and proceeding
 
 The personal policy's "Asking and proceeding" section decides when to ask. In short:
-- Before building, restate the goal and the smallest change that meets it. If a judgment call only the user can make changes the outcome (what to build, the bar, a product or preference choice), ask once, batched, with a recommended answer, and change nothing until they answer.
+- Before building, restate the goal and the smallest change that meets it. If a judgment call only the user can make changes the outcome (what to build, the bar, a product or preference choice), ask at most three questions at a time, each with a recommended answer, and change nothing until they answer.
 - A technical fork you could settle by running something → prototype it per `playbooks/prototype.md`, then recommend.
 - Settled technical work proceeds without asking.
 
