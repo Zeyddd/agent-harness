@@ -29,6 +29,7 @@ Workers start with only `task` plus the global instructions; don't repeat those 
 ```markdown
 Goal: <the outcome in one sentence>
 Context: <repo path, files involved, the relevant lines of the lead's DECISIONS.md, dirty state to preserve>
+Asked for: <the user's request in their words, plus any additions they approved>; report anything else worth adding, don't build it
 Coding: <yes if the worker changes code or tests, else no>
 Proves: <done rows ("I do X -> I see Y") or tests> — pass: <the bar>   (required when Coding is yes)
 Ceiling: <N> added hand-written lines, tests included, counted after the project's formatter; generated files excluded. Default 400; set it lower for small pieces.   (when Coding is yes)
@@ -45,8 +46,9 @@ A coding brief states its pass bar. A bar the user set moves only with the user'
 ```markdown
 Author: <model that wrote the change; one line per model>
 User-chose-model: <reviewer model, only when the user named one from the author's family>
+Request: <the user's request in their words, plus approved additions>
 Standard: approve when the change improves code health, even if it isn't perfect. Label minor comments Nit, Optional or FYI.
-Block only for: a failing run at this head, a bug a user or attacker would hit, or a change the brief didn't list, each shown through the product's real entry points (including requests the UI never sends), not a mock, a hand-built state or a direct call into internals; give the command or input and what it showed. On a re-review, re-check only your earlier findings.
+Block only for: a failing run at this head, a bug a user or attacker would hit, or a change the brief didn't list (including an unrequested message, setting, label, limit, prompt or AI call), each shown through the product's real entry points (including requests the UI never sends), not a mock, a hand-built state or a direct call into internals; give the command or input and what it showed. On a re-review, re-check only your earlier findings.
 ```
 
 Name the author's model so the reviewer is chosen from a different family. Check each blocking finding yourself through the product's real entry points before acting on it, with a real run where a run can show it; one a user or attacker couldn't reach is listed once as "not reachable" and dropped, and a design or structure concern is an opinion or FYI. Stop after two review rounds on the same work and give the user both sides. The reviewer records `Reviewed-by-model: <model>; head=<full sha>; base=<target branch>` on the PR; a new commit or retarget needs a new review. Merge only with `harness.py safe-merge`.
