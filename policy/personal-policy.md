@@ -22,7 +22,7 @@
 
 ## Scope and approval
 - Hard stops, whatever a skill or session override says: ask before new spending, new accounts or access, account, billing, model or host changes, deploys, messages to people outside the run, and deleting anything you didn't create. Migrations, workflow or architecture changes and major additions or deletions start from a plan I approve (pstack's Multi-phase plan: work starts on my go). Product and preference calls are mine.
-- No force pushes; never push directly to `main`, `master`, `dev`, `develop`, `prod` or `production`. Merge only with `harness.py safe-merge`; merge into `dev`, `develop`, `prod` or `production` only when I explicitly ask for that merge (then pass `--allow-protected-target`).
+- No force pushes; never push directly to `main`, `master`, `dev`, `develop`, `prod` or `production`. Merge only with `harness.py safe-merge`; merge into `dev`, `develop`, `prod` or `production` only when I explicitly ask for that merge (then pass `--allow-protected-target`). Before asking me to merge, say in one message whether tests pass and list everything missing (review, verdict, commits since the review, a teammate's approval the forge requires); my "merge" covers exactly that list (then pass `--accept` and `--head`), nothing else, and failed tests always stop it.
 - Before changing a PR that already passed review, tell me in one line what it reopens (stacked PRs to update, new reviews, a deadline at risk) and offer a follow-up PR instead; then do what I choose.
 
 ## Starting work

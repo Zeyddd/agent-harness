@@ -180,13 +180,14 @@ It writes four things.
 
 The patterns see only the command line, not a GraphQL body. Codex prefix rules match literal words in order, so they cover a flag directly after `push` or after `origin`/`upstream`, not every position. They ask for approval on any `git -c` and have no rule for `gh api` or `glab api`. The command guard covers these gaps wherever it runs. Your own entries are kept. An enforced deny rule is written back on the next install, and `verify` reports it missing as a failure.
 
-**3. The command guard** ([scripts/hooks/guard_commands.py](scripts/hooks/guard_commands.py)), a `PreToolUse` hook on Claude's `Bash` and `PowerShell` tools (matcher `Bash|PowerShell`; PowerShell exists on Windows) and on Antigravity's `run_command`, plus Codex execpolicy rules for the plain forms. Antigravity gets it through a claimed entry in `~/.gemini/config/hooks.json` natively and a hooks-only `agent-harness` plugin in the T3 profile.
+**3. The command guard** ([scripts/hooks/guard_commands.py](scripts/hooks/guard_commands.py)), a `PreToolUse` hook on Claude's `Bash` and `PowerShell` tools and T3's merge tool (matcher `Bash|PowerShell|mcp__t3-code__pull_request_merge`; PowerShell exists on Windows) and on Antigravity's `run_command`, plus Codex execpolicy rules for the plain forms. Antigravity gets it through a claimed entry in `~/.gemini/config/hooks.json` natively and a hooks-only `agent-harness` plugin in the T3 profile.
 
 - It holds in every mode, T3 Full access included. It is the only push and merge block Antigravity has: T3 rewrites Antigravity's settings file (`<profile>/antigravity-acp/settings.json`) and answers its confirmations itself, so the harness writes no deny rules there and Antigravity's own allow and deny rules have no effect under T3.
 - It checks every command word, not only the first: after `then`, `do`, `else`, `{`, `!`; past `sudo`, `env`, `timeout`, `nice`, `nohup`, `xargs`, `command`, `exec`, `time` and their options; after `find -exec`; and inside `sh|bash|zsh|dash -c`, `eval`, `cmd /c` and `pwsh|powershell -Command` strings.
 - It refuses recursive forced deletes in any spelling: `rm -rf`, `Remove-Item`/`ri`/`rm` with `-Recurse` and `-Force` (case-insensitive, abbreviations such as `-r -fo`), `rd|rmdir /s`, `del|erase /s`, `find -delete`.
 - It refuses `git reset --hard`, `git clean -f`, whole-tree `git checkout`/`git restore`, `git checkout -f`, `git switch -f` or `--discard-changes`, `git branch -D`, `git stash drop|clear`, `git remote add|set-url`, `gh repo fork|delete` and infrastructure `destroy`.
 - It refuses a download piped into an interpreter (`sh`, `bash`, `python*`, `node`, `perl`, `ruby`, `pwsh`, `iex`), or run through `bash <(curl ...)` or `bash -c "$(curl ...)"`, and the push and merge commands above, with the same patterns as the Claude deny rules (`adapters/merge_guard.py`).
+- In Claude it refuses T3's `pull_request_merge` tool outright; merge with `safe-merge`. Codex and Antigravity have no such hook for that tool here.
 - It reads the command line, so quoted text that is not run (`echo 'rm -rf'`, `grep 'git reset --hard'`) stays allowed. It cannot see commands built at run time (`x=rm; $x -rf d`) or scripts it is asked to run.
 
 **4. A refusal in the forge helper** (built in) for the merge endpoints (`.../merge`, `.../merge-async`, `repos/.../merges`, GitLab merge trains) and the GraphQL mutations `mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`, `addPullRequestToMergeQueue`, `mergeBranch` and `mergeRequestAccept`, including in a body streamed with `--input -` (the helper reads it, JSON-escaped spellings included). `safe-merge` is the only caller allowed through.
@@ -201,7 +202,7 @@ python3 scripts/harness.py safe-merge 12 --project example --repo org/repo --rep
 python3 scripts/harness.py safe-merge https://gitlab.example.org/team/app/-/merge_requests/5 --project work --apply
 ```
 
-It reads the project's forge account from `forge-accounts.json` (as `forge --project` does) and prints each check. Without `--apply` it only reports. With `--apply` it merges only when every check passes, pins the merge to the reviewed head commit (`sha`), and never uses an admin override, auto-merge or a skipped pipeline. A bare number needs `--repo` or an `origin` remote on the selected host; `--repo-dir` only supplies that remote, and no other local clone is needed.
+It reads the project's forge account from `forge-accounts.json` (as `forge --project` does) and prints each check. Without `--apply` it only reports. With `--apply` it merges only when every check passes or was accepted (below), pins the merge to the reviewed head commit (`sha`), and never uses an admin override, auto-merge or a skipped pipeline. A bare number needs `--repo` or an `origin` remote on the selected host; `--repo-dir` only supplies that remote, and no other local clone is needed.
 
 | Check | Passes when |
 | --- | --- |
@@ -210,19 +211,20 @@ It reads the project's forge account from `forge-accounts.json` (as `forge --pro
 | `ci` | nothing failed or is pending, and at least one check ran and succeeded. GitHub: check runs plus the commit's combined status `state`, which covers every status, not only the first page. GitLab: the merge request's own current pipeline (`head_pipeline`), which must have tested the head commit or, for a merged-results pipeline, a merge commit whose parent is the head. An older green pipeline is never substituted. Skipped or neutral results alone are not a pass |
 | `independent-review` | every `Author-model` line names a family different from the latest `Reviewed-by-model` line, families taken from the model labels in [config/roles.json](config/roles.json) |
 | `reviewed-head` | the `head=` in that review line is the exact head commit being merged and `base=` is the branch it targets now, so any new commit or retarget invalidates the review |
+| `verdict` | the latest review line ends in `verdict=approve`; `verdict=block` or no verdict fails |
 
-Record the review as a pull request comment, a submitted review body (not a dismissed or changes-requested one) or a merge request note. Review lines in the description are ignored; `Author-model` lines may be in the description or a comment. The latest review line wins.
+Record the review as a pull request comment, a submitted review body (not a dismissed one; a changes-requested one counts only for a `verdict=block` line) or a merge request note. Review lines in the description are ignored; `Author-model` lines may be in the description or a comment. The latest review line wins.
 
 ```
 Author-model: Claude Opus 5.5
-Reviewed-by-model: GPT-6.3 Astra; head=<full head commit sha>; base=<target branch>
+Reviewed-by-model: GPT-6.3 Astra; head=<full head commit sha>; base=<target branch>; verdict=<approve or block>
 ```
 
 - List one `Author-model` line per model that wrote the change. A model string is placed in a family by its leading word (`Claude`, `GPT`, `Gemini`, or a provider name), so ids such as `claude-opus-5-5` work. An unknown model is refused.
 - The review must come after the last commit. Pushing again, rebasing, amending or retargeting changes the head or base and blocks the merge until the reviewer records a new line.
-- A GitHub account that later submits changes-requested, or whose review is dismissed, loses its earlier review lines. On GitLab, a later system note from that account saying it unapproved or requested changes does the same. GitLab exposes no other withdrawal, so a reviewer who only edits or deletes their own note is not detected.
+- A GitHub account that later submits changes-requested, or whose review is dismissed, loses its earlier approvals. On GitLab, a later system note from that account saying it unapproved or requested changes does the same. On both, its `verdict=block` lines stay. GitLab exposes no other withdrawal, so a reviewer who only edits or deletes their own note is not detected.
 - A forge approval alone does not pass, because it carries no model family. Anyone who can comment can write a review line, so the check proves the process was followed, not who wrote the line.
-- A same-family review the user chose (`User-chose-model:`) is allowed by policy, but `safe-merge` has no override and refuses it. The user must merge that change on the forge.
+- `--accept <check>` (repeatable) lets a failing `independent-review`, `reviewed-head` or `verdict` through, only for what the owner was told is missing and then said to merge, such as a same-family review they chose. It needs `--head <full sha>`, the commit they were shown, and is refused when the head differs. The report marks the check `accepted`, never passed. `open`, `target-branch` and `ci` can't be accepted, and an approval the forge requires still applies.
 
 Just before the merge call, `safe-merge` re-reads the request and refuses if the target changed, is now protected (without the flag), the head moved, or the change closed. On GitHub the merge call also pins the expected head `sha`. A race remains between that re-read and the forge handling the merge: neither forge lets the call pin the base branch, so a maintainer retargeting in that window can still land the change on the new base. Branch protection on those branches for the merging identity is the only complete fix, and the harness does not set it up.
 

@@ -23,7 +23,7 @@ Use glob and grep patterns to locate code, read the relevant files, and answer w
 numbers and a short explanation. Match the thoroughness the caller asks for (quick, medium or very thorough).
 Use the web tools only to look up public documentation; never put repository content, paths or secrets in a query or URL.
 """
-GUARD_MATCHER = "Bash|PowerShell"
+GUARD_MATCHER = "Bash|PowerShell|mcp__t3-code__pull_request_merge"
 
 
 def _flag(route: dict[str, Any], name: str) -> bool:

@@ -51,7 +51,7 @@ class Extras(ClaimsCase):
         pre = data["hooks"]["PreToolUse"]
         self.assertIn(mine, pre)
         self.assertEqual([entry["matcher"] for entry in pre if entry is not mine and entry != mine],
-                         ["Bash|PowerShell"])
+                         ["Bash|PowerShell|mcp__t3-code__pull_request_merge"])
         self.assertTrue(shlex.split(pre[-1]["hooks"][0]["command"])[-1].endswith("guard_commands.py"))
         self.assertFalse(any("check_brief" in hook["command"] for entry in pre for hook in entry["hooks"]))
         start = data["hooks"]["SessionStart"][0]
@@ -107,8 +107,22 @@ class Extras(ClaimsCase):
         self.apply()
         data = self.read_json(settings)
         self.assertNotIn("check_brief", json.dumps(data))
-        self.assertEqual([entry["matcher"] for entry in data["hooks"]["PreToolUse"]], ["Bash", "Bash|PowerShell"])
+        self.assertEqual([entry["matcher"] for entry in data["hooks"]["PreToolUse"]], ["Bash", "Bash|PowerShell|mcp__t3-code__pull_request_merge"])
         self.assertIn(mine, data["hooks"]["PreToolUse"])
+
+    def test_a_changed_guard_matcher_replaces_the_installed_guard_entry(self):
+        from unittest import mock
+        from adapters import extras
+
+        home = self.host / "claude"
+        home.mkdir()
+        settings = home / "settings.json"
+        self.routes = [{"id": "claude", "provider": "claude", "settings": str(settings), "hooks": True}]
+        with mock.patch.object(extras, "GUARD_MATCHER", "Bash|PowerShell"):
+            self.apply()
+        self.apply()
+        self.assertEqual([entry["matcher"] for entry in self.read_json(settings)["hooks"]["PreToolUse"]],
+                         [extras.GUARD_MATCHER])
 
     def test_an_unowned_explore_agent_stops_the_install(self):
         home = self.host / "claude"
@@ -302,6 +316,12 @@ class CommandGuard(unittest.TestCase):
     def test_powershell_tool_payload_is_read(self):
         payload = {"tool_name": "PowerShell", "tool_input": {"command": "Remove-Item -Recurse -Force x"}}
         self.assertEqual(run_script("guard_commands.py", payload).returncode, 2)
+
+    def test_t3_merge_tool_is_blocked(self):
+        payload = {"tool_name": "mcp__t3-code__pull_request_merge", "tool_input": {"number": 7}}
+        result = run_script("guard_commands.py", payload)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("harness.py safe-merge", result.stderr)
 
     def test_more_ordinary_commands_pass(self):
         for command in ("git status", "rm file.txt", "git checkout main", "git push origin feature", "git push",

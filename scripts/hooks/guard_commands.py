@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Refuse shell commands that destroy work, widen access or push and merge unsafely, the ones Claude's Auto mode stops by default.
 
-Reads a Claude Code PreToolUse payload (`tool_input.command` of the Bash or PowerShell tool; blocks with exit 2)
+Reads a Claude Code PreToolUse payload (`tool_input.command` of the Bash or PowerShell tool, or T3's merge tool; blocks with exit 2)
 or an Antigravity PreToolUse payload (`toolCall.args.CommandLine`; answers with a JSON decision on stdout).
 List of what Auto stops: https://code.claude.com/docs/en/permission-modes
 """
@@ -33,6 +33,7 @@ LAUNCHER_VALUES = {
 ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=")
 DOWNLOAD_SUBSTITUTION = re.compile(r"\s*\$\(\s*(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b", re.I)
 MAX_DEPTH = 4
+T3_MERGE_TOOL = "mcp__t3-code__pull_request_merge"
 TEXT_BLOCK = re.compile(r"<<(-?)\s*(?:(['\"])([^'\"\n]+)\2|\\(\w+))")
 TEXT_READERS = {"cat", "tee", "git", "gh", "glab", "python"}
 
@@ -355,7 +356,10 @@ def main() -> int:
         data = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
         command = str(data.get("command", ""))
     try:
-        reason = problem(command)
+        if payload.get("tool_name") == T3_MERGE_TOOL:
+            reason = "T3's merge tool skips the merge checks and is blocked; merge with harness.py safe-merge"
+        else:
+            reason = problem(command)
     except Exception as error:
         reason = f"the guard failed ({type(error).__name__}: {error}), so the command is blocked; fix the harness install"
     if antigravity:

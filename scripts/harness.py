@@ -332,7 +332,8 @@ def safe_merge_command(state: Path, args: argparse.Namespace) -> int:
         repo, number = safe_merge.parse_reference(args.reference, client, host, args.repo, remote)
         resolve = model_family.resolver(load_json(ROOT / "config" / "roles.json", {}))
         report, ready = safe_merge.run(safe_merge.forge_api(client, host, account), client, repo, number,
-                                       resolve, args.apply, args.merge_method, args.allow_protected_target)
+                                       resolve, args.apply, args.merge_method, args.allow_protected_target,
+                                       tuple(args.accept), args.head)
     except (ForgeError, safe_merge.MergeRefused) as error:
         print(f"harness: {error}", file=sys.stderr)
         return 1
@@ -344,7 +345,7 @@ def safe_merge_command(state: Path, args: argparse.Namespace) -> int:
     if not ready:
         print("harness: not merged; fix the failed checks above", file=sys.stderr)
     elif not args.apply:
-        print("harness: dry run; every check passed, add --apply to merge", file=sys.stderr)
+        print("harness: dry run; every check passed or was accepted, add --apply to merge", file=sys.stderr)
     return 0 if ready else 1
 
 
@@ -366,7 +367,7 @@ def main(argv=None) -> int:
     forge.add_argument("--account")
     forge.add_argument("--project", help="Select a project from local forge-accounts.json")
     forge.add_argument("api_args", nargs=argparse.REMAINDER)
-    safe = commands.add_parser("safe-merge", help="Merge a PR/MR only when CI passed and an independent model reviewed it")
+    safe = commands.add_parser("safe-merge", help="Merge a PR/MR only when CI passed and an independent model approved it, or a missing review was accepted")
     safe.add_argument("reference", help="Pull or merge request URL, or its number")
     safe.add_argument("--client", choices=("gh", "glab"))
     safe.add_argument("--host")
@@ -378,6 +379,9 @@ def main(argv=None) -> int:
     safe.add_argument("--apply", action="store_true", help="Merge; without it only report the decision")
     safe.add_argument("--allow-protected-target", action="store_true",
                       help="Allow a merge into dev, develop, prod or production; only for when the owner explicitly asked for that merge")
+    safe.add_argument("--accept", action="append", default=[], metavar="CHECK",
+                      help="Merge despite this failing check (independent-review, reviewed-head or verdict), only for what the owner was told is missing; repeatable, needs --head")
+    safe.add_argument("--head", metavar="SHA", help="Full sha of the commit the owner was shown; refused when the head differs")
     watch = commands.add_parser("watch-prs", help="Wait on the PRs/MRs you opened until one needs you")
     watch.add_argument("urls", nargs="+", help="Pull or merge request URLs")
     watch.add_argument("--interval", type=int, default=60, help="Seconds between polls")

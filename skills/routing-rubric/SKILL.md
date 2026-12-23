@@ -49,7 +49,7 @@ Standard: approve when the change improves code health, even if it isn't perfect
 Block only for: a failing run at this head, a bug a user or attacker would hit, or a change the brief didn't list, each shown through the product's real entry points (including requests the UI never sends), not a mock, a hand-built state or a direct call into internals; give the command or input and what it showed. On a re-review, re-check only your earlier findings.
 ```
 
-Name the author's model so the reviewer is chosen from a different family. Check each blocking finding yourself through the product's real entry points before acting on it, with a real run where a run can show it; one a user or attacker couldn't reach is listed once as "not reachable" and dropped, and a design or structure concern is an opinion or FYI. Stop after two review rounds on the same work and give the user both sides. The reviewer records `Reviewed-by-model: <model>; head=<full sha>; base=<target branch>` on the PR; a new commit or retarget needs a new review. Merge only with `harness.py safe-merge`.
+Name the author's model so the reviewer is chosen from a different family. Check each blocking finding yourself through the product's real entry points before acting on it, with a real run where a run can show it; one a user or attacker couldn't reach is listed once as "not reachable" and dropped, and a design or structure concern is an opinion or FYI. Stop after two review rounds on the same work and give the user both sides. The reviewer records `Reviewed-by-model: <model>; head=<full sha>; base=<target branch>; verdict=<approve or block>` on the PR; a new commit or retarget needs a new review. Merge only with `harness.py safe-merge`.
 
 ## Antigravity in T3
 

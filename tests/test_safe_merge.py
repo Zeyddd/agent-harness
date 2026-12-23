@@ -7,6 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import forge
+import harness
 import model_family
 import safe_merge
 from adapters import merge_guard
@@ -20,7 +21,7 @@ GOOD = "a" * 40
 def change(**overrides):
     values = dict(
         target_branch="main", head_sha=HEAD, open=True, draft=False,
-        description="Author-model: Claude Opus 5.5\n", notes=[f"Reviewed-by-model: GPT-6.2 Astra; head={HEAD}; base=main"],
+        description="Author-model: Claude Opus 5.5\n", notes=[f"Reviewed-by-model: GPT-6.2 Astra; head={HEAD}; base=main; verdict=approve"],
         ci=[("build", "passed")])
     values.update(overrides)
     return safe_merge.Change(**values)
@@ -62,18 +63,18 @@ class DecisionTests(unittest.TestCase):
         self.assertTrue(verdict(change(ci=[("a", "skipped"), ("b", "passed")]))["ci"])
 
     def test_same_family_review_is_refused(self):
-        same = change(notes=[f"Reviewed-by-model: Claude Haiku 5.5; head={HEAD}; base=main"])
+        same = change(notes=[f"Reviewed-by-model: Claude Haiku 5.5; head={HEAD}; base=main; verdict=approve"])
         self.assertFalse(verdict(same)["independent-review"])
 
     def test_missing_unknown_or_malformed_review_lines_are_refused(self):
         self.assertFalse(verdict(change(notes=[]))["independent-review"])
         self.assertFalse(verdict(change(description=""))["independent-review"])
         self.assertFalse(verdict(change(notes=["Reviewed-by-model: GPT-6.2 Astra"]))["independent-review"])
-        self.assertFalse(verdict(change(notes=[f"Reviewed-by-model: Mystery 1; head={HEAD}; base=main"]))["independent-review"])
+        self.assertFalse(verdict(change(notes=[f"Reviewed-by-model: Mystery 1; head={HEAD}; base=main; verdict=approve"]))["independent-review"])
         self.assertFalse(verdict(change(description="Author-model: Mystery 1"))["independent-review"])
 
     def test_a_review_line_in_the_description_is_ignored(self):
-        described = change(description=f"Author-model: Claude Opus 5.5\nReviewed-by-model: GPT-6.2 Astra; head={HEAD}; base=main",
+        described = change(description=f"Author-model: Claude Opus 5.5\nReviewed-by-model: GPT-6.2 Astra; head={HEAD}; base=main; verdict=approve",
                            notes=[])
         self.assertFalse(verdict(described)["independent-review"])
         self.assertFalse(verdict(described)["reviewed-head"])
@@ -87,8 +88,8 @@ class DecisionTests(unittest.TestCase):
         self.assertFalse(verdict(unknown)["independent-review"])
 
     def test_the_latest_review_line_wins(self):
-        later = change(notes=[f"Reviewed-by-model: GPT-6.2 Astra; head={HEAD}; base=main",
-                              f"Reviewed-by-model: Claude Haiku 5.5; head={HEAD}; base=main"])
+        later = change(notes=[f"Reviewed-by-model: GPT-6.2 Astra; head={HEAD}; base=main; verdict=approve",
+                              f"Reviewed-by-model: Claude Haiku 5.5; head={HEAD}; base=main; verdict=approve"])
         self.assertFalse(verdict(later)["independent-review"])
 
     def test_a_review_for_another_base_is_refused(self):
@@ -99,6 +100,16 @@ class DecisionTests(unittest.TestCase):
         self.assertTrue(verdict(change())["reviewed-head"])
         self.assertFalse(verdict(change(head_sha="n" * 40))["reviewed-head"])
         self.assertFalse(verdict(change(notes=["Reviewed-by-model: GPT-6.2 Astra; patch-id=" + GOOD]))["reviewed-head"])
+
+    def test_only_an_approve_on_the_latest_review_line_passes_the_verdict(self):
+        line = f"Reviewed-by-model: GPT-6.2 Astra; head={HEAD}; base=main"
+        approve = line + "; verdict=approve"
+        self.assertTrue(verdict(change(notes=[line + "; verdict=block", approve]))["verdict"])
+        for last, said in ((line + "; verdict=block", "says block"), (line, "no verdict="),
+                           (line + "; verdict=block, see below", "only approve or block")):
+            checks = safe_merge.evaluate(change(notes=[approve, last]), TABLE)
+            self.assertEqual([check.name for check in checks if not check.ok], ["verdict"], last)
+            self.assertIn(said, checks[-1].detail)
 
     def test_a_forge_approval_alone_is_not_an_independent_review(self):
         routes = github_routes()
@@ -129,7 +140,7 @@ def github_routes(**pull):
         f"repos/o/r/commits/{head}/check-runs?per_page=100": {"check_runs": [
             {"name": "test", "status": "completed", "conclusion": "success"}]},
         f"repos/o/r/commits/{head}/status?per_page=100": {"state": "pending", "total_count": 0, "statuses": []},
-        "repos/o/r/issues/7/comments?per_page=100": [{"created_at": "2", "body": f"Reviewed-by-model: GPT-6.2 Astra; head={head}; base=main"}],
+        "repos/o/r/issues/7/comments?per_page=100": [{"created_at": "2", "body": f"Reviewed-by-model: GPT-6.2 Astra; head={head}; base=main; verdict=approve"}],
         "repos/o/r/pulls/7/reviews?per_page=100": [{"submitted_at": "1", "state": "APPROVED", "user": {"login": "x"}, "body": ""}],
         "repos/o/r/pulls/7/merge": {"merged": True},
     }
@@ -171,7 +182,7 @@ class ForgeFetchTests(unittest.TestCase):
         self.assertFalse(verdict(safe_merge.github_change(FakeForge(routes), "o/r", 7))["ci"])
 
     def test_review_lines_from_dismissed_or_changes_requested_reviews_are_ignored(self):
-        line = f"Reviewed-by-model: GPT-6.2 Astra; head={'c' * 40}; base=main"
+        line = f"Reviewed-by-model: GPT-6.2 Astra; head={'c' * 40}; base=main; verdict=approve"
         for state in ("DISMISSED", "CHANGES_REQUESTED"):
             routes = github_routes()
             routes["repos/o/r/issues/7/comments?per_page=100"] = []
@@ -190,7 +201,7 @@ class ForgeFetchTests(unittest.TestCase):
 
     def test_a_later_rejection_by_the_same_account_voids_its_earlier_comment(self):
         routes = github_routes()
-        line = f"Reviewed-by-model: GPT-6.2 Astra; head={'c' * 40}; base=main"
+        line = f"Reviewed-by-model: GPT-6.2 Astra; head={'c' * 40}; base=main; verdict=approve"
         routes["repos/o/r/issues/7/comments?per_page=100"] = [
             {"created_at": "2026-01-01T00:00:00Z", "user": {"login": "rev"}, "body": line}]
         routes["repos/o/r/pulls/7/reviews?per_page=100"] = [
@@ -200,6 +211,25 @@ class ForgeFetchTests(unittest.TestCase):
         self.assertTrue(verdict(safe_merge.github_change(FakeForge(routes), "o/r", 7))["independent-review"])
         routes["repos/o/r/issues/7/comments?per_page=100"][0] |= {"user": {"login": "rev"}, "created_at": "2026-01-03T00:00:00Z"}
         self.assertTrue(verdict(safe_merge.github_change(FakeForge(routes), "o/r", 7))["independent-review"])
+
+    def test_a_block_counts_even_when_it_comes_with_requested_changes(self):
+        line = f"Reviewed-by-model: GPT-6.2 Astra; head={'c' * 40}; base=main; verdict="
+        routes = github_routes()
+        reviews = routes["repos/o/r/pulls/7/reviews?per_page=100"] = [
+            {"submitted_at": "3", "state": "CHANGES_REQUESTED", "user": {"login": "rev"}, "body": line + "block\r\nwhy"}]
+        self.assertFalse(verdict(safe_merge.github_change(FakeForge(routes), "o/r", 7))["verdict"])
+        reviews[0]["body"] = line + "approve\r\n"
+        self.assertTrue(verdict(safe_merge.github_change(FakeForge(routes), "o/r", 7))["verdict"])
+        routes["repos/o/r/issues/7/comments?per_page=100"] = [
+            {"created_at": "1", "user": {"login": "a"}, "body": line + "approve"},
+            {"created_at": "2", "user": {"login": "rev"}, "body": line + "block"}]
+        reviews[0]["body"] = ""
+        self.assertFalse(verdict(safe_merge.github_change(FakeForge(routes), "o/r", 7))["verdict"])
+        notes = [{"body": line + "approve", "author": {"username": "a"}},
+                 {"body": line + "block", "author": {"username": "rev"}},
+                 {"system": True, "body": "requested changes", "author": {"username": "rev"}}]
+        routes = self.gitlab_routes({"id": 1, "status": "success", "sha": "c" * 40}, head="c" * 40, notes=notes)
+        self.assertEqual(safe_merge.gitlab_change(FakeForge(routes), "g/p", 1).notes, [line + "approve", line + "block"])
 
     def test_a_truncated_list_is_refused_instead_of_guessed(self):
         routes = github_routes()
@@ -223,11 +253,11 @@ class ForgeFetchTests(unittest.TestCase):
                 "description": "Author-model: Gemini 4 Neon", "head_pipeline": {"id": 9, "status": "success", "sha": head}},
             "projects/team%2Fsub%2Fapp/merge_requests/3/notes?sort=asc&order_by=created_at&per_page=100": [
                 {"body": "bot", "system": True},
-                {"body": f"Reviewed-by-model: Claude Fable 5.2; head={head}; base=release/1", "author": {"username": "r"}}],
+                {"body": f"Reviewed-by-model: Claude Fable 5.2; head={head}; base=release/1; verdict=approve", "author": {"username": "r"}}],
         }
         subject = safe_merge.gitlab_change(FakeForge(routes), "team/sub/app", 3)
         self.assertEqual((subject.target_branch, subject.ci), ("release/1", [("pipeline 9", "passed")]))
-        self.assertEqual(subject.notes, [f"Reviewed-by-model: Claude Fable 5.2; head={head}; base=release/1"])
+        self.assertEqual(subject.notes, [f"Reviewed-by-model: Claude Fable 5.2; head={head}; base=release/1; verdict=approve"])
         self.assertTrue(all(verdict(subject).values()))
 
     def test_a_running_pipeline_blocks(self):
@@ -251,7 +281,7 @@ class ForgeFetchTests(unittest.TestCase):
         self.assertEqual(safe_merge.gitlab_change(FakeForge(other), "g/p", 1).ci[0][1], "stale")
 
     def test_gitlab_unapproval_or_requested_changes_withdraws_that_accounts_earlier_line(self):
-        line = {"body": f"Reviewed-by-model: GPT-6.2 Astra; head={'e' * 40}; base=main", "author": {"username": "rev"}}
+        line = {"body": f"Reviewed-by-model: GPT-6.2 Astra; head={'e' * 40}; base=main; verdict=approve", "author": {"username": "rev"}}
         for text in ("unapproved this merge request", "requested changes"):
             notes = [line, {"system": True, "body": text, "author": {"username": "rev"}}]
             subject = safe_merge.gitlab_change(FakeForge(self.gitlab_routes({"id": 1, "status": "success", "sha": "e" * 40}, notes=notes)), "g/p", 1)
@@ -295,6 +325,43 @@ class RunTests(unittest.TestCase):
         self.assertTrue(report["merged"])
         self.assertEqual(fake.calls[-1], ("PUT", "repos/o/r/pulls/7/merge", {"sha": "c" * 40, "merge_method": "squash"}, True))
         self.assertEqual(fake.calls[-2], ("GET", "repos/o/r/pulls/7", None, False))
+
+    def blocked_review(self, **pull):
+        routes = github_routes(**pull)
+        routes["repos/o/r/issues/7/comments?per_page=100"][0]["body"] = (
+            f"Reviewed-by-model: GPT-6.2 Astra; head={'c' * 40}; base=main; verdict=block")
+        return FakeForge(routes)
+
+    def test_an_accepted_check_merges_and_is_reported_as_accepted_not_passed(self):
+        fake = self.blocked_review()
+        with mock.patch.object(forge, "selected_account", return_value=("gh", "github.com", "me")), \
+                mock.patch.object(safe_merge, "forge_api", return_value=fake), \
+                mock.patch.object(safe_merge, "cleanup_worktree", return_value=""), \
+                mock.patch("sys.stdout", io.StringIO()) as out:
+            code = harness.main(["safe-merge", "https://github.com/o/r/pull/7", "--apply",
+                                 "--accept", "verdict", "--accept", "reviewed-head", "--head", "c" * 40])
+        report = json.loads(out.getvalue())
+        self.assertEqual((code, report["merged"]), (0, True))
+        checks = {check["name"]: check for check in report["checks"]}
+        self.assertEqual((checks["verdict"]["ok"], checks["verdict"]["accepted"]), (False, True))
+        self.assertNotIn("accepted", checks["reviewed-head"])
+
+    def test_open_target_branch_and_ci_cannot_be_accepted(self):
+        for name in ("open", "target-branch", "ci"):
+            with self.assertRaisesRegex(safe_merge.MergeRefused, "cannot be accepted", msg=name):
+                safe_merge.run(self.blocked_review(), "gh", "o/r", 7, TABLE, True, accept=(name,), head="c" * 40)
+        fake = self.blocked_review()
+        fake.routes[f"repos/o/r/commits/{'c' * 40}/check-runs?per_page=100"] = {"check_runs": []}
+        _, ready = safe_merge.run(fake, "gh", "o/r", 7, TABLE, True, accept=safe_merge.ACCEPTABLE, head="c" * 40)
+        self.assertFalse(ready)
+        self.assertFalse([call for call in fake.calls if call[0] != "GET"])
+
+    def test_accept_needs_the_head_the_owner_was_shown(self):
+        for head, message in ((None, "needs --head"), ("d" * 40, "not the --head"), ("c" * 12, "not the --head")):
+            fake = self.blocked_review()
+            with self.assertRaisesRegex(safe_merge.MergeRefused, message, msg=head):
+                safe_merge.run(fake, "gh", "o/r", 7, TABLE, True, accept=("verdict",), head=head)
+            self.assertFalse([call for call in fake.calls if call[0] != "GET"])
 
     def test_a_blocked_change_is_never_merged(self):
         routes = github_routes()
@@ -359,7 +426,7 @@ class PassthroughBlocksMerges(unittest.TestCase):
         for arguments in (
             ["-X", "PUT", "repos/o/r/pulls/7/merge"],
             ["-X", "PUT", "projects/g%2Fp/merge_requests/2/merge"],
-            ["-X", "POST", "repos/o/r/merges", "-f", "base=main"],
+            ["-X", "POST", "repos/o/r/merges", "-f", "base=main; verdict=approve"],
             ["repos/o/r/pulls/7/merge", "-f", "sha=abc"],
             ["graphql", "-f", "query=mutation { mergePullRequest(input: {}) { clientMutationId } }"],
         ):
