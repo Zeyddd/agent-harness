@@ -15,6 +15,8 @@ from urllib.parse import quote, urlsplit
 import forge
 from adapters.merge_guard import MERGE_PROTECTED
 PAGE = 100
+GITHUB_COMPARE_FILES = 300
+GITLAB_DIFF_FILES = 1000
 REVIEW_LINE = re.compile(
     r"^[ \t]*Reviewed-by-model:[ \t]*(?P<model>[^;\n]+?)[ \t]*;[ \t]*head=(?P<head>[0-9a-f]{40,64})[ \t]*;[ \t]*base=(?P<base>[^\s;]+)[ \t]*(?:;[ \t]*verdict=[ \t]*(?P<verdict>[^\r\n]*?)[ \t]*)?\r?$",
     re.IGNORECASE | re.MULTILINE)
@@ -78,7 +80,58 @@ def combined_status_outcome(state: str) -> str:
     return "passed" if state == "success" else "pending" if state == "pending" else "failed"
 
 
-def evaluate(change: Change, resolve: Callable[[str], set[str]], allow_protected: bool = False) -> list[Check]:
+class _Untrusted(Exception):
+    pass
+
+
+REWRITTEN = "the reviewed commit is no longer part of this branch (force-push or rebase)"
+
+
+def _github_compare(api: Api, repo: str, reviewed: str, head: str) -> tuple[int, int, int, list[str]]:
+    found = api("GET", f"repos/{repo}/compare/{reviewed}...{head}?per_page=1")
+    if found["status"] != "ahead":
+        raise _Untrusted(REWRITTEN)
+    files = found["files"]
+    if len(files) >= GITHUB_COMPARE_FILES:
+        raise _Untrusted("the comparison is truncated")
+    return (found["ahead_by"], sum(item["additions"] for item in files), sum(item["deletions"] for item in files),
+            [item["filename"] for item in files])
+
+
+def _gitlab_compare(api: Api, repo: str, reviewed: str, head: str) -> tuple[int, int, int, list[str]]:
+    project = quote(repo, safe="")
+    base = api("GET", f"projects/{project}/repository/merge_base?refs%5B%5D={reviewed}&refs%5B%5D={head}")
+    if base["id"].lower() != reviewed:
+        raise _Untrusted(REWRITTEN)
+    found = api("GET", f"projects/{project}/repository/compare?from={reviewed}&to={head}")
+    diffs = found["diffs"]
+    if (found.get("compare_timeout") or len(diffs) >= GITLAB_DIFF_FILES
+            or any(item.get("collapsed") or item.get("too_large") for item in diffs)):
+        raise _Untrusted("the comparison is truncated")
+    added = removed = 0
+    for item in diffs:
+        lines = item["diff"].split("\n")
+        hunks = lines[next((n for n, line in enumerate(lines) if line.startswith("@@")), len(lines)):]
+        added += sum(line.startswith("+") for line in hunks)
+        removed += sum(line.startswith("-") for line in hunks)
+    return len(found["commits"]), added, removed, [item["new_path"] for item in diffs]
+
+
+def changes_since(api: Api, client: str, repo: str, reviewed: str, head: str) -> str:
+    """What the head adds on top of the reviewed commit, or why that cannot be told."""
+    try:
+        compare = _github_compare if client == "gh" else _gitlab_compare
+        commits, added, removed, files = compare(api, repo, reviewed, head)
+    except _Untrusted as why:
+        return f"cannot show what changed since the review: {why}"
+    except (ValueError, KeyError, TypeError):
+        return "cannot show what changed since the review: the comparison failed"
+    return (f"{commits} commit{'' if commits == 1 else 's'} since the review (+{added} -{removed}): "
+            f"{', '.join(files) or 'no files changed'}")
+
+
+def evaluate(change: Change, resolve: Callable[[str], set[str]], allow_protected: bool = False,
+             since: Callable[[str], str] | None = None) -> list[Check]:
     """Every rule the merge needs, each with its outcome; merge only when all are ok."""
     trusted = change.notes
     blocked = change.target_branch in MERGE_PROTECTED and not allow_protected
@@ -116,12 +169,15 @@ def evaluate(change: Change, resolve: Callable[[str], set[str]], allow_protected
         checks.append(Check("independent-review", True,
                             f"{', '.join(authors)} reviewed by {review['model']} ({', '.join(sorted(reviewer_families))})"))
     reviewed = review["head"].lower()
+    retargeted = f"the review was for base {review['base']} but the change now targets {change.target_branch}"
     if reviewed != change.head_sha.lower():
+        changed = f"; {since(reviewed)}" if since else ""
+        if review["base"] != change.target_branch:
+            changed += f"; {retargeted}"
         checks.append(Check("reviewed-head", False,
-                            f"the head is now {change.head_sha[:12]} but {reviewed[:12]} was reviewed"))
+                            f"the head is now {change.head_sha[:12]} but {reviewed[:12]} was reviewed{changed}"))
     elif review["base"] != change.target_branch:
-        checks.append(Check("reviewed-head", False,
-                            f"the review was for base {review['base']} but the change now targets {change.target_branch}"))
+        checks.append(Check("reviewed-head", False, retargeted))
     else:
         checks.append(Check("reviewed-head", True,
                             f"the review covers head {reviewed[:12]} on base {change.target_branch}"))
@@ -309,7 +365,8 @@ def run(api: Api, client: str, repo: str, number: int, resolve: Callable[[str], 
     change = (github_change if client == "gh" else gitlab_change)(api, repo, number)
     if head and head.lower() != change.head_sha.lower():
         raise MergeRefused(f"the head is {change.head_sha}, not the --head {head}; show the owner what changed and ask again")
-    checks = evaluate(change, resolve, allow_protected)
+    checks = evaluate(change, resolve, allow_protected,
+                      lambda reviewed: changes_since(api, client, repo, reviewed, change.head_sha))
     accepted = {c.name for c in checks if not c.ok and c.name in accept}
     ready = all(c.ok or c.name in accepted for c in checks)
     report = {
