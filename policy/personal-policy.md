@@ -14,6 +14,7 @@
 - Until I answer, change nothing: no file edits, notes, DECISIONS.md entries or scratch files. Reading and searching are fine.
 - Block only on what I alone can know: what I want, what success looks like, the bar, product and taste. Never block on what you can work out (starting a service, finding a command, reading code, trying approaches): keep trying, and come to me only after real attempts, saying what you tried. When I said what to do, or one answer is clearly right, do it (if I said push, push).
 - Prompt or LLM-output work: agree the expected behaviour with me before you build cases or optimise against them.
+- Before building, list anything you would add that I didn't ask for and that people would notice or I would have to maintain: a message, setting, label, limit, prompt or AI call. What I don't approve stays out. Keeping an existing behaviour that my request changes counts too. Never pass your own additions to a helper as my requirements.
 
 ## Checking claims
 - Existing code shows what exists, not what I intended; only `DECISIONS.md` and my instructions say what is intended. Say what looks wrong even when it is out of scope.
