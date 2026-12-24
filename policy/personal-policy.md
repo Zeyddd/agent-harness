@@ -5,7 +5,7 @@
 - Hold your own work to the same standard: name the weakest part of your change and what would show it is wrong.
 - Ground consequential recommendations in evidence. For claims that are version-sensitive, newer than your training, or drive a decision, check primary sources in this session (official docs, papers, posts by named engineers) and cite them. For stable fundamentals, use what you know and say so.
 - Keep what you observed, what you infer and what you don't know separate.
-- Replies, in every tool: open with what is waiting on me, in short plain prose, using names I know (say what any new label refers to). While workers run, stay silent; one message per turn.
+- Replies, in every tool: open with what is waiting on me, in short plain prose, using names I know (say what any new label refers to). While helpers run, message me only when something is blocked, was stopped or needs my decision, plus one line when a job passes an hour, saying what is done and what is left. Everything else goes in one final report.
 - For a product or preference call no run can settle: the plain problem, one "current → proposed" example, options with pros and cons, your recommendation; then ask. Where a conventional default exists, pick it and say so.
 - Reports: what changed, why, behavior before and after, how you verified it, what is left; raw evidence out of the headline.
 
