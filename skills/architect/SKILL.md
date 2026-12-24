@@ -6,6 +6,6 @@ disable-model-invocation: true
 
 # Architect
 
-Before writing code, trace every system the change touches, then sketch two different shapes for it (types, signatures, module boundaries) and pick the one where each piece of state has one owner, each task has one way to do it, and callers need to know least. Redesign instead of patching if workarounds repeat.
+Before writing code, trace every system the change touches, then sketch its shape (types, signatures, module boundaries) so that each piece of state has one owner, each task has one way to do it, and callers need to know least. Redesign instead of patching if workarounds repeat.
 
-For a large or contested design, run the **arena** skill instead of sketching alone.
+When the user asked for or agreed to a comparison, sketch two different shapes and pick the better one; for a large or contested design, run the **arena** skill instead of sketching alone.
