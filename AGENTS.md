@@ -46,7 +46,7 @@ Install only the chosen tools. Then stop for sign-ins. The user signs in to each
 
 ### 4. Remove the old harness
 
-Delete only the items approved in step 2. `python3 scripts/harness.py restore` only recovers an interrupted install or reinstalls the previous revision; it does not remove a first install.
+For an existing install recorded in `<state>/installation.json`, run `python3 scripts/harness.py uninstall` to preview and `uninstall --apply` to remove it; unrecognized files and user state (`bindings.json`, `forge-accounts.json`, `installer-deps`) stay and are listed. Delete remaining old items only if approved in step 2. `restore` only recovers an interrupted install or reinstalls the previous revision.
 
 ### 5. Install the harness
 

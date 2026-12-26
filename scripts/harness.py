@@ -8,7 +8,6 @@ import json
 import os
 import platform
 import re
-import shutil
 import shlex
 import subprocess
 import sys
@@ -16,7 +15,10 @@ import tarfile
 from pathlib import Path
 
 import catalogue
-from transactions import PRIVATE_DIR_MODE, Conflict, commit, differences, history, is_link, load_json, locked, previous_revision, recover, staging_dir
+from transactions import (
+    PRIVATE_DIR_MODE, Conflict, _remove_entry, commit, differences, history, is_link,
+    load_json, locked, previous_revision, recover, remove_empty_dirs, save_json, snapshot, staging_dir,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -136,7 +138,9 @@ def _install_revision(
     with staging_dir(state, "stage-") as tmp:
         staged = extract_revision(checkout, revision, tmp)
         previous = installation.get("owned", {})
-        mutations = plan(staged, config, state, previous, live_root=live_root)
+        retired = installation.get("retired_evidence", {})
+        plan_previous = {**retired, **previous} if retired else previous
+        mutations = plan(staged, config, state, plan_previous, live_root=live_root)
         changes = differences(mutations, previous)
         affected = {route for change in changes.values() for route in change["routes"]}
         notes = [note for mutation in mutations for note in mutation.notes]
@@ -180,6 +184,7 @@ def _install_revision(
 
 def apply_revision(state: Path, args: argparse.Namespace) -> None:
     with locked(state):
+        _check_not_uninstalling(state, load_json(state / "installation.json", {}))
         config = binding_config(state)
         if (state / "pending.json").exists():
             if not args.apply:
@@ -235,7 +240,7 @@ def prune_releases(state: Path, installation: dict) -> None:
             if str(folder) not in keep:
                 # Leave this process's own revision until a later run from a retained release.
                 if ROOT != folder:
-                    shutil.rmtree(folder)
+                    _remove_tree(folder)
 
 
 def behind_note(installation: dict) -> str | None:
@@ -291,6 +296,7 @@ def status(state: Path) -> None:
 def do_restore(state: Path, args: argparse.Namespace) -> None:
     with locked(state):
         installation = load_json(state / "installation.json", {})
+        _check_not_uninstalling(state, installation)
         pending = (state / "pending.json").exists()
         prev_rev = previous_revision(installation)
         if pending:
@@ -318,6 +324,447 @@ def do_restore(state: Path, args: argparse.Namespace) -> None:
             raise Conflict(f"No observed routes recorded in {state / 'bindings.json'}.")
         _install_revision(state, checkout, installation, prev_rev, config, args.apply,
                           clear_previous=True, warn_uncommitted=False)
+
+
+HARNESS_STATE_FILES = ("active", "installation.json", "pending.json", "installer.lock")
+HARNESS_STATE_DIRS = ("releases",)
+HARNESS_OWNED_SUBDIRS = ("claude-plugins", "git-hooks", "instructions")
+SKILL_EDIT_NOTE = "Edits inside installed skills are deleted by uninstall and by updates; copy a skill out first."
+USER_STATE_REASONS = {
+    "bindings.json": "user host configuration (bootstrap does not record what it originally wrote)",
+    "forge-accounts.json": "user forge project identities",
+    "installer-deps": "JSONC parser kept so a future install works",
+}
+
+
+def _check_not_uninstalling(state: Path, installation: dict) -> None:
+    if isinstance(installation, dict) and "uninstall" in installation:
+        raise Conflict(
+            f"An interrupted uninstall is pending in {state}. "
+            f"Run harness.py --state-dir {shlex.quote(str(state))} uninstall --apply to finish it before continuing."
+        )
+
+
+def _remove_tree(path: Path) -> None:
+    """Remove a directory tree without following symlinks or Windows junctions."""
+    if is_link(path):
+        _remove_entry(path)
+        return
+    if not path.is_dir():
+        path.unlink(missing_ok=True)
+        return
+    for child in list(path.iterdir()):
+        _remove_tree(child)
+    path.rmdir()
+
+
+def _is_harness_staging_dir(path: Path) -> bool:
+    if is_link(path) or not path.is_dir() or not path.name.startswith("stage-"):
+        return False
+    return {child.name for child in path.iterdir()} <= {"revision.tar", "source"}
+
+
+def _how_to_delete(path: Path) -> str:
+    if os.name == "nt":
+        return f'Remove-Item -LiteralPath "{path}"'
+    flag = "-r " if path.is_dir() and not is_link(path) else ""
+    return f"rm {flag}{shlex.quote(str(path))}"
+
+
+def _deps_reinstall_command(state: Path) -> str:
+    deps = state / "installer-deps"
+    if os.name == "nt":
+        return f'python -m pip install --target "{deps}" -r adapters/requirements-jsonc.txt'
+    return f"python3 -m pip install --target {shlex.quote(str(deps))} -r adapters/requirements-jsonc.txt"
+
+
+def _state_items_to_remove(folder: Path, *, kept_active: bool = False) -> list[str]:
+    items: list[str] = []
+    for name in HARNESS_STATE_FILES:
+        if name == "active" and kept_active:
+            continue
+        entry = folder / name
+        if entry.exists() or is_link(entry):
+            items.append(str(entry))
+    for name in HARNESS_STATE_DIRS:
+        entry = folder / name
+        if entry.is_dir() and not is_link(entry):
+            items.append(str(entry))
+    if folder.is_dir() and not is_link(folder):
+        for entry in sorted(folder.iterdir(), key=lambda p: p.name):
+            if _is_harness_staging_dir(entry):
+                items.append(str(entry))
+    return items
+
+
+def _kept_state_files(
+    folder: Path, *, kept_active: bool = False, known_removing: set[Path] = frozenset(),
+) -> list[dict[str, str]]:
+    if not folder.is_dir() or is_link(folder):
+        return []
+    kept: list[dict[str, str]] = []
+    for entry in sorted(folder.iterdir(), key=lambda p: p.name):
+        if entry.name in HARNESS_STATE_FILES:
+            if entry.name == "active" and kept_active:
+                kept.append({"path": str(entry), "reason": "changed since install", "how_to_delete": _how_to_delete(entry)})
+            continue
+        if entry.name in HARNESS_STATE_DIRS:
+            if is_link(entry) or not entry.is_dir():
+                kept.append({"path": str(entry), "reason": "not created as a regular harness directory", "how_to_delete": _how_to_delete(entry)})
+            continue
+        if _is_harness_staging_dir(entry):
+            continue
+        if entry.name in HARNESS_OWNED_SUBDIRS and entry.is_dir() and not is_link(entry):
+            for child in sorted(entry.rglob("*"), key=lambda p: str(p)):
+                if child.is_dir() and not is_link(child):
+                    continue
+                if child in known_removing:
+                    continue
+                kept.append({"path": str(child), "reason": "edited or user file inside state directory", "how_to_delete": _how_to_delete(child)})
+            continue
+        kept.append({
+            "path": str(entry),
+            "reason": USER_STATE_REASONS.get(entry.name, "not created by the harness"),
+            "how_to_delete": _how_to_delete(entry),
+        })
+    return kept
+
+
+def _kept_in_created_dirs(
+    planned_dirs: list[str], known_removing: set[Path], already_kept: list[dict[str, str]],
+) -> list[dict[str, str]]:
+    dir_set = {Path(d) for d in planned_dirs}
+    kept_paths = {Path(item["path"]) for item in already_kept}
+    found: list[dict[str, str]] = []
+    for folder in sorted(dir_set, key=lambda p: str(p)):
+        if is_link(folder) or not folder.is_dir():
+            continue
+        for child in sorted(folder.iterdir(), key=lambda p: p.name):
+            if child in dir_set or child in kept_paths or child in known_removing:
+                continue
+            if child.is_dir() and not is_link(child):
+                leaf_items = [p for p in child.rglob("*") if not p.is_dir() or is_link(p)]
+                if leaf_items and all(p in known_removing for p in leaf_items):
+                    continue
+                kind = "directory"
+            else:
+                kind = "file"
+            found.append({"path": str(child), "entry": kind, "reason": "added inside harness-created directory"})
+    return found
+
+
+def _empty_untracked_dirs(planned_removals: list[str], planned_dirs: list[str], state: Path) -> list[dict[str, str]]:
+    """List directories outside state and planned_dirs that become empty after uninstalling a legacy record."""
+    tracked = {Path(d) for d in planned_dirs}
+    removed = {Path(p) for p in planned_removals}
+    candidates: set[Path] = set()
+    for p in removed:
+        parent = p.parent
+        while parent != parent.parent and not (parent == state or parent.is_relative_to(state)):
+            if parent not in tracked:
+                candidates.add(parent)
+            parent = parent.parent
+    empty: set[Path] = set()
+    for folder in sorted(candidates, key=lambda p: len(p.parts), reverse=True):
+        if is_link(folder) or not folder.is_dir():
+            continue
+        children = list(folder.iterdir())
+        if all(child in removed or child in empty or child in tracked for child in children):
+            empty.add(folder)
+    return [
+        {"path": str(folder), "entry": "directory", "reason": "empty folder kept (older install record does not show whether the harness created it)"}
+        for folder in sorted(empty, key=str)
+    ]
+
+
+def _remove_empty_tree_safe(root: Path) -> None:
+    if is_link(root) or not root.is_dir():
+        return
+    for entry in sorted(root.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+        if not is_link(entry) and entry.is_dir():
+            try:
+                entry.rmdir()
+            except OSError:
+                pass
+    try:
+        root.rmdir()
+    except OSError:
+        pass
+
+
+def _merge_kept(base: list[dict[str, str]], extra: list[dict[str, str]]) -> list[dict[str, str]]:
+    result = list(base)
+    seen = {(item["path"], item["entry"]) for item in result}
+    for item in extra:
+        key = (item["path"], item["entry"])
+        if key not in seen:
+            seen.add(key)
+            result.append(item)
+    return result
+
+
+def _print_kept(kept: list[dict[str, str]], kept_state: list[dict[str, str]]) -> None:
+    for item in kept:
+        reason = item["reason"]
+        if reason.startswith(("existed before install", "enforced ", "empty file kept", "empty container kept", "empty folder kept", "container type unknown", "added inside")):
+            print(f"Kept: {item['path']} ({item['entry']}: {reason})")
+        else:
+            print(f"Kept because you changed it: {item['path']} ({item['entry']}: {reason})")
+    for item in kept_state:
+        print(f"Kept user file: {item['path']} ({item['reason']}). To delete: {item['how_to_delete']}")
+
+
+def _print_next_steps(next_steps: list[str]) -> None:
+    for step in next_steps:
+        print(f"Note: {step}")
+
+
+def _installer_deps_steps(state: Path) -> list[str]:
+    if (state / "installer-deps").is_dir() and not is_link(state / "installer-deps"):
+        return [
+            f"To remove the JSONC parser too, run: {_how_to_delete(state / 'installer-deps')} "
+            f"(to reinstall it later: {_deps_reinstall_command(state)})"
+        ]
+    return []
+
+
+def _finish_uninstall(state: Path, plan: dict) -> list[dict[str, str]]:
+    """Remove harness state entries, empty created dirs, and installation.json last (lock removed after unlock)."""
+    extra_kept: list[dict[str, str]] = []
+    active = state / "active"
+    if plan.get("remove_active") and (active.exists() or is_link(active)):
+        expected_active = plan.get("active_expected")
+        try:
+            matches = expected_active is None or snapshot(active) == expected_active
+        except Conflict:
+            matches = False
+        if matches:
+            _remove_entry(active)
+        else:
+            extra_kept.append({"path": str(active), "entry": "file", "reason": "changed since install"})
+    releases = state / "releases"
+    if releases.is_dir() and not is_link(releases):
+        _remove_tree(releases)
+    for name in HARNESS_OWNED_SUBDIRS:
+        entry = state / name
+        if entry.is_dir() and not is_link(entry):
+            _remove_empty_tree_safe(entry)
+    pending = state / "pending.json"
+    if pending.exists() or is_link(pending):
+        pending.unlink(missing_ok=True)
+    if state.is_dir() and not is_link(state):
+        for entry in list(state.iterdir()):
+            if _is_harness_staging_dir(entry):
+                _remove_tree(entry)
+    remove_empty_dirs(plan.get("planned_dirs", []), exclude=(state,))
+    inst = state / "installation.json"
+    if inst.exists() or is_link(inst):
+        inst.unlink(missing_ok=True)
+    return _merge_kept(plan.get("kept", []), extra_kept)
+
+
+def _remove_lock_and_empty_state(state: Path) -> None:
+    try:
+        (state / "installer.lock").unlink(missing_ok=True)
+    except OSError:
+        pass
+    try:
+        state.rmdir()
+    except OSError:
+        pass
+
+
+def _print_uninstall_preview(payload: dict, kept: list[dict[str, str]], kept_state: list[dict[str, str]],
+                             next_steps: list[str], notes: list[str]) -> None:
+    print(json.dumps(payload, indent=2))
+    _print_kept(kept, kept_state)
+    _print_next_steps(next_steps)
+    for note in notes:
+        print(f"Note: {note}")
+
+
+def do_uninstall(state: Path, args: argparse.Namespace) -> None:
+    if not state.exists() and not is_link(state):
+        print("Nothing to remove.")
+        return
+    if not (state / "installation.json").exists() and not (state / "pending.json").exists():
+        entries = sorted(p.name for p in state.iterdir()) if state.is_dir() and not is_link(state) else []
+        if not entries:
+            print("Nothing to remove.")
+            return
+        print(json.dumps({
+            "planned_removals": [],
+            "planned_updates": [],
+            "planned_dirs": [],
+            "state_items": [],
+            "kept": [],
+            "kept_state_files": [
+                {"path": str(state / name), "reason": USER_STATE_REASONS.get(name, "no installation record; ownership unknown"),
+                 "how_to_delete": _how_to_delete(state / name)}
+                for name in entries
+            ],
+            "apply_requested": args.apply,
+        }, indent=2))
+        print(f"Nothing to remove. No installation record found in {state}; nothing was deleted.")
+        return
+
+    from adapters.bindings import plan
+
+    remove_lock = False
+    with locked(state):
+        installation = load_json(state / "installation.json", {})
+        recovered = False
+        def _show_interrupted(saved: dict) -> None:
+            _print_uninstall_preview({
+                "interrupted_uninstall": True,
+                "planned_dirs": saved.get("planned_dirs", []),
+                "state_items": _state_items_to_remove(state, kept_active=not saved.get("remove_active")),
+                "kept": saved.get("kept", []),
+                "kept_state_files": saved.get("kept_state_files", []),
+                "next_steps": saved.get("next_steps", []),
+                "notes": saved.get("notes", []),
+                "apply_requested": False,
+            }, saved.get("kept", []), saved.get("kept_state_files", []),
+               saved.get("next_steps", []), saved.get("notes", []))
+            print("An interrupted uninstall is pending; re-run with --apply to finish it.")
+
+        if (state / "pending.json").exists():
+            if not args.apply:
+                if isinstance(installation, dict) and "uninstall" in installation:
+                    _show_interrupted(installation["uninstall"])
+                    return
+                raise Conflict("An interrupted change is pending. Use restore --apply or re-run with --apply at a quiet boundary.")
+            was_uninstalling = isinstance(installation, dict) and "uninstall" in installation
+            recovered = recover(state)
+            if recovered and not was_uninstalling:
+                print("Recovered an interrupted installation.")
+            installation = load_json(state / "installation.json", {})
+        if isinstance(installation, dict) and "uninstall" in installation:
+            saved = installation["uninstall"]
+            if not args.apply:
+                _show_interrupted(saved)
+                return
+            kept_state = saved.get("kept_state_files", [])
+            next_steps = saved.get("next_steps", [])
+            notes = saved.get("notes", [])
+            final_kept = _finish_uninstall(state, saved)
+            remove_lock = True
+            print(json.dumps({"applied": True, "finished_uninstall": True}))
+            _print_kept(final_kept, kept_state)
+            _print_next_steps(next_steps)
+            for note in notes:
+                print(f"Note: {note}")
+        elif not installation:
+            if not recovered:
+                print("Nothing to remove.")
+                return
+            kept_state = _kept_state_files(state)
+            next_steps = _installer_deps_steps(state)
+            state_items = _state_items_to_remove(state)
+            _finish_uninstall(state, {"remove_active": True, "kept": [], "planned_dirs": []})
+            remove_lock = True
+            print(json.dumps({
+                "applied": True,
+                "state_items": state_items,
+                "kept": [],
+                "kept_state_files": kept_state,
+                "next_steps": next_steps,
+            }, indent=2))
+            _print_kept([], kept_state)
+            _print_next_steps(next_steps)
+        else:
+            previous = {**installation.get("retired_evidence", {}), **installation.get("owned", {})}
+            kept = []
+            filtered_previous: dict[str, dict] = {}
+            kept_paths: set[Path] = set()
+            for location, record in previous.items():
+                if "claims" in record:
+                    filtered_previous[location] = record
+                    continue
+                path = Path(location)
+                try:
+                    observed = snapshot(path)
+                except Conflict:
+                    kept.append({"path": location, "entry": "file", "reason": "is no longer a file or link"})
+                    kept_paths.add(path)
+                    continue
+                if observed == {"kind": "missing"}:
+                    continue
+                if observed != record["current"]:
+                    kept.append({"path": location, "entry": "file", "reason": "changed since install"})
+                    kept_paths.add(path)
+                    continue
+                filtered_previous[location] = record
+            mutations = plan(state, {"routes": []}, state, filtered_previous, prune_empty=True)
+            for mutation in mutations:
+                kept = _merge_kept(kept, list(mutation.kept))
+            changes = differences(mutations, filtered_previous)
+            planned_removals = [p for p, c in changes.items() if c["current"]["kind"] == "missing"]
+            planned_updates = [p for p, c in changes.items() if c["current"]["kind"] != "missing"]
+            planned_dirs = [
+                d for d in installation.get("created_dirs", [])
+                if Path(d).is_dir() and not is_link(Path(d)) and not (Path(d) == state or Path(d).is_relative_to(state))
+            ]
+            removing_set = {Path(p) for p in planned_removals} | {Path(p) for p in planned_updates}
+            kept = _merge_kept(kept, _kept_in_created_dirs(planned_dirs, removing_set, kept))
+            legacy_record = "created_dirs" not in installation or any(
+                "claims" in rec and "created" not in rec["claims"] for rec in previous.values()
+            )
+            if legacy_record:
+                kept = _merge_kept(kept, _empty_untracked_dirs(planned_removals, planned_dirs, state))
+            kept_active = (state / "active") in kept_paths
+            state_items = _state_items_to_remove(state, kept_active=kept_active)
+            kept_state = _kept_state_files(state, kept_active=kept_active, known_removing=removing_set)
+            next_steps = _installer_deps_steps(state)
+            notes = [SKILL_EDIT_NOTE]
+            if legacy_record:
+                notes.append(
+                    "This install record predates uninstall creation metadata; any empty files, containers or "
+                    "folders it left behind were kept conservatively."
+                )
+            payload = {
+                "planned_removals": planned_removals,
+                "planned_updates": planned_updates,
+                "planned_dirs": planned_dirs,
+                "state_items": state_items,
+                "kept": kept,
+                "kept_state_files": kept_state,
+                "next_steps": next_steps,
+                "notes": notes,
+                "apply_requested": args.apply,
+            }
+            if not args.apply:
+                _print_uninstall_preview(payload, kept, kept_state, next_steps, notes)
+                return
+            active_record = previous.get(str(state / "active"))
+            uninstall_plan = {
+                "planned_dirs": planned_dirs,
+                "kept": kept,
+                "kept_state_files": kept_state,
+                "next_steps": next_steps,
+                "notes": notes,
+                "remove_active": not kept_active and ((state / "active").exists() or is_link(state / "active")),
+                "active_expected": active_record["current"] if active_record else None,
+            }
+            result = {
+                "checkout": installation.get("checkout", ""),
+                "revision": installation.get("revision", ""),
+                "root": str(installation.get("root") or state),
+                "routes": {},
+                "owned": {},
+                "previous_revision": None,
+                "uninstall": uninstall_plan,
+            }
+            commit(state, changes, result)
+            final_kept = _finish_uninstall(state, uninstall_plan)
+            remove_lock = True
+            print(json.dumps({**payload, "kept": final_kept, "applied": True}))
+            _print_kept(final_kept, kept_state)
+            _print_next_steps(next_steps)
+            for note in notes:
+                print(f"Note: {note}")
+    if remove_lock:
+        _remove_lock_and_empty_state(state)
 
 
 def safe_merge_command(state: Path, args: argparse.Namespace) -> int:
@@ -353,7 +800,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="harness")
     parser.add_argument("--state-dir", type=Path, default=default_state())
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("install", "restore"):
+    for name in ("install", "restore", "uninstall"):
         command = commands.add_parser(name)
         command.add_argument("--apply", action="store_true", help="Apply at an observed quiet task boundary")
         if name == "install":
@@ -447,6 +894,8 @@ def main(argv=None) -> int:
             return safe_merge_command(state, args)
         elif args.command == "restore":
             do_restore(state, args)
+        elif args.command == "uninstall":
+            do_uninstall(state, args)
         else:
             apply_revision(state, args)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
